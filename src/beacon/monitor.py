@@ -59,13 +59,13 @@ class NetworkMonitor:
             return True
 
     def get_roast_level(self, process_name: str, port: int, status: str) -> str:
+        if status != "ESTABLISHED":
+            return "RAW"
         if process_name.lower() not in self.trusted_processes:
             return "BURNT"
         if port not in (80, 443, 53):
             return "CRISPY"
-        if status == "ESTABLISHED":
-            return "SIZZLING"
-        return "RAW"
+        return "SIZZLING"
 
     def scan(self) -> list[dict]:
         """Scans active external connections and groups duplicate sockets per target."""

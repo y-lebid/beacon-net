@@ -21,6 +21,8 @@ def test_roast_level_classification():
     monitor = NetworkMonitor(trusted_processes={"Chrome.EXE"})
 
     assert monitor.get_roast_level("unknown_malware.exe", 443, "ESTABLISHED") == "BURNT"
+    assert monitor.get_roast_level("unknown_malware.exe", 443, "TIME_WAIT") == "RAW"
+    assert monitor.get_roast_level("System / Unknown", 443, "CLOSE_WAIT") == "RAW"
     assert monitor.get_roast_level("cHrOmE.ExE", 8080, "ESTABLISHED") == "CRISPY"
     assert monitor.get_roast_level("chrome.exe", 443, "ESTABLISHED") == "SIZZLING"
     assert monitor.get_roast_level("chrome.exe", 443, "CLOSE_WAIT") == "RAW"
