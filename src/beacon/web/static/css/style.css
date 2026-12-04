@@ -1,5 +1,4 @@
 :root {
-  /* Beacon Telemetry Dark Palette — монолітний графіт + 4 рівні ризику */
   --bg-base: #090b0f;
   --bg-surface: #0f131a;
   --bg-panel: #141922;
@@ -11,7 +10,6 @@
   --text-secondary: #a3aec2;
   --text-muted: #687387;
 
-  /* Тільки 4 кольори прожарки Beacon */
   --risk-burnt: #f85149;
   --risk-crispy: #d29922;
   --risk-sizzling: #3fb950;
@@ -26,6 +24,19 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+html,
+body,
+.bn-table-wrap {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.bn-table-wrap::-webkit-scrollbar {
+  display: none;
 }
 
 html {
@@ -49,7 +60,6 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* --- TOP COMMAND BAR --- */
 .bn-header {
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-line);
@@ -177,7 +187,6 @@ body {
   letter-spacing: 0.07em;
 }
 
-/* Navigation with sliding underline */
 .bn-nav {
   position: relative;
   display: flex;
@@ -232,7 +241,6 @@ body {
   pointer-events: none;
 }
 
-/* Stream status & Pause */
 .bn-controls {
   display: flex;
   align-items: center;
@@ -293,7 +301,6 @@ body {
   background-color: rgba(63, 185, 80, 0.1);
 }
 
-/* --- MAIN CONTAINER --- */
 .bn-main {
   max-width: 1680px;
   margin: 0 auto;
@@ -303,7 +310,6 @@ body {
 .tab-view { display: none; }
 .tab-view.active { display: block; }
 
-/* --- 4-CHANNEL TELEMETRY STRIP --- */
 .bn-channels {
   display: grid;
   grid-template-columns: 1.25fr 1fr 1fr 1fr;
@@ -372,7 +378,6 @@ body {
 .val-crispy { color: var(--risk-crispy); }
 .val-sizzling { color: var(--risk-sizzling); }
 
-/* --- TRACE CHART & ROAST MIX --- */
 .bn-grid-mid {
   display: grid;
   grid-template-columns: 1.85fr 1fr;
@@ -508,7 +513,6 @@ body {
   text-overflow: ellipsis;
 }
 
-/* --- FILTER BAR --- */
 .bn-toolbar {
   display: flex;
   justify-content: space-between;
@@ -588,7 +592,6 @@ body {
   border-color: var(--text-primary);
 }
 
-/* --- TELEMETRY TABLE --- */
 .bn-table-wrap {
   background-color: var(--bg-panel);
   border: 1px solid var(--border-line);
@@ -629,6 +632,12 @@ body {
   overflow-wrap: anywhere;
 }
 
+.bn-provider-tag {
+  color: var(--text-muted);
+  font-size: 0.85em;
+  margin-left: 4px;
+}
+
 .bn-empty-td {
   text-align: center;
   padding: 24px !important;
@@ -639,7 +648,6 @@ body {
   background-color: var(--bg-hover);
 }
 
-/* Left Edge Priority Stripe */
 .bn-idx-cell {
   font-weight: 700;
   color: var(--text-muted);
@@ -727,7 +735,6 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   color: var(--text-primary);
 }
 
-/* --- MASCOT EMPTY STATE --- */
 .bn-empty-mascot {
   padding: 36px 24px;
   display: flex;
@@ -778,7 +785,6 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   color: var(--text-secondary);
 }
 
-/* --- RESPONSIVE BREAKPOINTS (DevTools 320px .. 2560px) --- */
 @media (min-width: 1920px) {
   .bn-main { max-width: 1840px; }
   .bn-canvas-box { height: 224px; }
@@ -899,7 +905,6 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   }
   .bn-idx-cell::before { display: none; }
 
-  /* Live Radar card layout */
   .bn-table-live td:nth-child(1) { order: 1; grid-column: 1; }
   .bn-table-live td:nth-child(7) { order: 2; grid-column: 2; align-items: flex-end; }
   .bn-table-live td:nth-child(2) { order: 3; grid-column: 1 / -1; }
@@ -909,14 +914,12 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   .bn-table-live td:nth-child(6) { order: 7; align-self: center; }
   .bn-table-live td:nth-child(8) { order: 8; align-items: flex-end; justify-content: flex-end; }
 
-  /* History DB card layout */
   .bn-table-history td:nth-child(1) { order: 1; grid-column: 1; }
   .bn-table-history td:nth-child(3) { order: 2; grid-column: 2; align-items: flex-end; }
   .bn-table-history td:nth-child(2) { order: 3; grid-column: 1 / -1; }
   .bn-table-history td:nth-child(4) { order: 4; }
   .bn-table-history td:nth-child(5) { order: 5; }
 
-  /* Whitelist card layout */
   .bn-table-whitelist tbody tr {
     align-items: center;
   }
@@ -975,7 +978,6 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   .bn-mascot-toast { right: 12px; left: 12px; bottom: 12px; max-width: none; }
 }
 
-/* --- MASCOT SPEECH TOAST & EASTER EGG MODES --- */
 .bn-mascot-toast {
   position: fixed;
   right: 18px;
@@ -1054,7 +1056,6 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   overflow-wrap: anywhere;
 }
 
-/* Easter Egg: Matrix / Hacker Mode */
 body.ee-matrix {
   --bg-base: #040a06;
   --bg-surface: #07110a;
@@ -1081,7 +1082,6 @@ body.ee-matrix::after {
   );
 }
 
-/* Easter Egg: Sizzle / Extra Crispy Mode */
 body.ee-sizzle {
   --bg-base: #120b09;
   --bg-surface: #1a100d;

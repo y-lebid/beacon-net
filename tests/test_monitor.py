@@ -50,7 +50,6 @@ def test_dns_timeout_falls_back_to_ip_and_clears_pending():
 def test_scan_filters_and_groups_sockets(mock_net_conns, mock_process):
     mock_process.return_value.name.return_value = "chrome.exe"
 
-    # Simulate 2 identical external sockets, 1 TIME_WAIT, and 1 local router socket
     mock_net_conns.return_value = [
         SimpleNamespace(
             pid=1234,
@@ -79,7 +78,6 @@ def test_scan_filters_and_groups_sockets(mock_net_conns, mock_process):
     ]
 
     monitor = NetworkMonitor(trusted_processes={"chrome.exe"})
-    # Pre-populate DNS cache so test runs offline without network calls
     monitor._dns_cache["140.82.112.26"] = "github.com"
 
     results = monitor.scan()

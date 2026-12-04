@@ -253,6 +253,10 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
             if history_db is not None
             else []
         )
+        records = [
+            {**record, "provider": NetworkMonitor.get_provider(record["hostname"])}
+            for record in records
+        ]
         return {"path": str(HISTORY_DB_PATH), "records": records}
 
     return app

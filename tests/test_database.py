@@ -33,7 +33,6 @@ def test_record_scan_detects_new_and_updates_existing():
     res1 = db.record_scan(first_batch)
     assert res1[0]["is_new"] is True
 
-    # Second scan: same target, now DNS resolved
     second_batch = [
         {
             "pid": 100,

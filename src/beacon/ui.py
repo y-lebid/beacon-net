@@ -3,6 +3,8 @@ from rich.table import Table
 from rich.panel import Panel
 from rich import box
 
+from beacon.monitor import NetworkMonitor
+
 ROAST_BADGES = {
     "BURNT": "[bold red]🔥 BURNT (Unknown)[/]",
     "CRISPY": "[yellow]🍳 CRISPY (Custom Port)[/]",
@@ -30,8 +32,9 @@ def build_dashboard(connections: list[dict]) -> Panel:
 
     for item in connections:
         new_tag = "[bold magenta][NEW][/] " if item.get("is_new") else ""
+        provider = f" ({item['provider']})" if item.get("provider") else ""
         if item["hostname"] != item["remote_ip"]:
-            target = f"{new_tag}{item['hostname']} [dim]({item['remote_ip']}:{item['remote_port']})[/]"
+            target = f"{new_tag}{item['hostname']}{provider} [dim]({item['remote_ip']}:{item['remote_port']})[/]"
         else:
             target = f"{new_tag}{item['remote_ip']}:{item['remote_port']}"
 
@@ -76,8 +79,10 @@ def print_history_table(records: list[dict], console: Console) -> None:
     table.add_column("Roast Level", min_width=23, no_wrap=True, overflow="ellipsis")
 
     for row in records:
+        provider_name = NetworkMonitor.get_provider(row["hostname"])
+        provider = f" ({provider_name})" if provider_name else ""
         if row["hostname"] != row["remote_ip"]:
-            target = f"{row['hostname']} [dim]({row['remote_ip']}:{row['remote_port']})[/]"
+            target = f"{row['hostname']}{provider} [dim]({row['remote_ip']}:{row['remote_port']})[/]"
         else:
             target = f"{row['remote_ip']}:{row['remote_port']}"
 

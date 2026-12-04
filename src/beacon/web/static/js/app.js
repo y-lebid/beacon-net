@@ -4,7 +4,6 @@ let activeFilter = 'ALL';
 let latestConnections = [];
 let latestCounts = { BURNT: 0, CRISPY: 0, SIZZLING: 0, RAW: 0 };
 
-// --- SLIDING TAB INDICATOR & SWITCHING ---
 function updateNavLine(btn) {
   const line = document.getElementById('nav-indicator');
   const nav = document.getElementById('bn-nav');
@@ -34,7 +33,6 @@ function switchTab(tabName, btn) {
   if (tabName === 'whitelist') loadWhitelist();
 }
 
-// --- STREAM STATUS & PAUSE ---
 function setStreamState(state, label) {
   const dot = document.getElementById('conn-dot');
   const text = document.getElementById('conn-label');
@@ -78,7 +76,15 @@ function escapeHtml(str) {
     .replaceAll('"', '&quot;');
 }
 
-// --- 60FPS TRACE INTERPOLATION (auto-sleeps when idle) ---
+function formatRemoteTarget(hostname, provider, remoteIp, port) {
+  const host = hostname || remoteIp || '';
+  const providerTag = provider
+    ? `<span class="bn-provider-tag">(${escapeHtml(provider)})</span>`
+    : '';
+  const title = remoteIp && host !== remoteIp ? ` title="IP: ${escapeHtml(remoteIp)}"` : '';
+  return `<span${title}>${escapeHtml(host)}${providerTag}:${escapeHtml(port || '')}</span>`;
+}
+
 const traceAnim = {
   current: [],
   target: [],
@@ -127,7 +133,6 @@ function startTraceInterpolation() {
   traceAnim.rafId = requestAnimationFrame(step);
 }
 
-// --- ODOMETER NUMBER TWEEN ---
 const tweens = new Map();
 
 function animateNumber(elId, targetValue) {
@@ -160,7 +165,6 @@ function animateNumber(elId, targetValue) {
   tweens.set(elId, requestAnimationFrame(tick));
 }
 
-// --- RENDER SNAPSHOT ---
 function renderSnapshot(data) {
   if (isPaused) return;
 
@@ -230,7 +234,6 @@ function renderSnapshot(data) {
   renderFilteredTable();
 }
 
-// --- KEYED DOM DIFFING TABLE ---
 function buildTableRowHtml(row, idx) {
   const roastLower = row.roast.toLowerCase();
   const canTrust = row.pid > 0 && !row.process.startsWith('Restricted');
@@ -247,7 +250,7 @@ function buildTableRowHtml(row, idx) {
     <td class="bn-idx-cell">${String(idx + 1).padStart(2, '0')}</td>
     <td><span class="bn-proc-title">${escapeHtml(row.process)} ${newTag}</span></td>
     <td data-label="PID" style="color: var(--text-secondary);">${row.pid}</td>
-    <td data-label="REMOTE TARGET" class="bn-cell-target">${escapeHtml(row.remote_ip)}:${row.remote_port}</td>
+    <td data-label="REMOTE TARGET" class="bn-cell-target">${formatRemoteTarget(row.hostname, row.provider, row.remote_ip, row.remote_port)}</td>
     <td data-label="SOCKETS">×${row.sockets}</td>
     <td data-label="STATE" style="color: var(--text-secondary);">${escapeHtml(row.status)}</td>
     <td><span class="bn-roast-badge val-${roastLower}">${row.roast}</span></td>
@@ -269,6 +272,8 @@ function renderFilteredTable() {
     return (
       row.process.toLowerCase().includes(query) ||
       row.remote_ip.toLowerCase().includes(query) ||
+      (row.hostname || '').toLowerCase().includes(query) ||
+      (row.provider || '').toLowerCase().includes(query) ||
       String(row.remote_port).includes(query) ||
       String(row.pid).includes(query)
     );
@@ -288,7 +293,7 @@ function renderFilteredTable() {
   filtered.forEach((row, idx) => {
     const key = `${row.pid}:${row.process}:${row.remote_ip}:${row.remote_port}`;
     nextKeys.add(key);
-    const fp = `${idx}|${row.sockets}|${row.status}|${row.roast}|${row.trusted}|${row.is_new}`;
+    const fp = `${idx}|${row.sockets}|${row.status}|${row.roast}|${row.trusted}|${row.is_new}|${row.hostname}|${row.provider}`;
     let tr = existing.get(key);
 
     if (!tr) {
@@ -313,7 +318,6 @@ function renderFilteredTable() {
   });
 }
 
-// --- TELEMETRY TRACE CANVAS ---
 function drawTelemetryTrace(series) {
   const canvas = document.getElementById('trafficChart');
   if (!canvas || !canvas.parentElement) return;
@@ -340,7 +344,6 @@ function drawTelemetryTrace(series) {
 
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle vertical interval bands
   const bandW = plotW / 3;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.015)';
   ctx.fillRect(padLeft + bandW, padTop, bandW, plotH);
@@ -422,7 +425,6 @@ function drawTelemetryTrace(series) {
   ctx.fill();
 }
 
-// --- MASCOT POKE & EASTER EGGS ---
 const MASCOT_TIPS = [
   {
     badge: 'RADAR CLEAR',
@@ -596,7 +598,6 @@ function handleSearchInput() {
   renderFilteredTable();
 }
 
-// Konami Code: ↑ ↑ ↓ ↓ ← → ← → B A
 const KONAMI_SEQ = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
 let konamiPos = 0;
 
@@ -615,7 +616,6 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// --- API & WEBSOCKET ---
 async function sendTrustAction(endpoint, processName) {
   await fetch(endpoint, {
     method: 'POST',
@@ -653,7 +653,7 @@ async function loadHistory(suspiciousOnly = false, btn = null) {
     return `
       <tr data-roast="${level}">
         <td class="bn-idx-cell"><strong>${escapeHtml(r.process || r.process_name || 'Unknown')}</strong></td>
-        <td data-label="REMOTE TARGET" class="bn-cell-target">${escapeHtml(r.hostname || r.remote_host || r.remote_ip || '')}:${r.remote_port || ''}</td>
+        <td data-label="REMOTE TARGET" class="bn-cell-target">${formatRemoteTarget(r.hostname || r.remote_host, r.provider, r.remote_ip, r.remote_port)}</td>
         <td><span class="bn-roast-badge val-${level.toLowerCase()}">${level}</span></td>
         <td data-label="OBSERVATIONS">${r.hit_count || r.observation_count || 1}</td>
         <td data-label="LAST SEEN" style="color:var(--text-secondary);">${escapeHtml(r.last_seen || '—')}</td>
