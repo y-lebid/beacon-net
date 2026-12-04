@@ -159,6 +159,13 @@ class ConnectionHistoryDB:
         # Keep the in-memory baseline aligned with committed database state.
         self._known_pairs.update(pairs_in_scan)
 
+        for item in connections:
+            row = self._conn.execute(
+                "SELECT first_seen FROM connection_history WHERE process = ? AND remote_ip = ? AND remote_port = ?;",
+                (item["process"].lower(), item["remote_ip"], item["remote_port"]),
+            ).fetchone()
+            item["first_seen"] = row["first_seen"] if row else None
+
         return connections
 
     def get_recent_history(self, limit: int = 30, only_suspicious: bool = False) -> list[dict]:

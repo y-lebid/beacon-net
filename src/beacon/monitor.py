@@ -127,6 +127,7 @@ class NetworkMonitor:
     def scan(self) -> list[dict]:
         """Scans active external connections and groups duplicate sockets per target."""
         grouped: dict[tuple, dict] = {}
+        process_cache: dict[int, tuple[str, str]] = {}
 
         try:
             connections = psutil.net_connections(kind="inet")
@@ -144,15 +145,26 @@ class NetworkMonitor:
 
             pid = conn.pid or 0
             proc_name = "System / Unknown"
+            exe_path = ""
 
-            if pid:
+            if pid and pid not in process_cache:
                 try:
-                    proc_name = psutil.Process(pid).name()
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    process = psutil.Process(pid)
+                    proc_name = process.name()
+                    try:
+                        candidate_path = process.exe()
+                        exe_path = candidate_path if isinstance(candidate_path, str) else ""
+                    except psutil.Error:
+                        pass
+                except psutil.Error:
                     proc_name = f"Restricted (PID {pid})"
+                process_cache[pid] = (proc_name, exe_path)
+            elif pid:
+                proc_name, exe_path = process_cache[pid]
 
             remote_ip = conn.raddr.ip
             remote_port = conn.raddr.port
+            local_port = conn.laddr.port if conn.laddr else None
             hostname = self.get_hostname(remote_ip)
             provider = self.get_provider(hostname)
 
@@ -160,17 +172,24 @@ class NetworkMonitor:
             key = (pid, proc_name, remote_ip, remote_port, status)
             if key in grouped:
                 grouped[key]["count"] += 1
+                if local_port is not None and local_port not in grouped[key]["local_ports"]:
+                    grouped[key]["local_ports"].append(local_port)
             else:
                 grouped[key] = {
                     "pid": pid,
                     "process": proc_name,
+                    "exe_path": exe_path,
                     "remote_ip": remote_ip,
                     "hostname": hostname,
                     "provider": provider,
                     "remote_port": remote_port,
+                    "local_ports": [local_port] if local_port is not None else [],
                     "status": status,
                     "roast": self.get_roast_level(proc_name, remote_port, status),
                     "count": 1,
                 }
 
-        return sorted(grouped.values(), key=lambda x: (x["process"].lower(), x["hostname"]))
+        results = list(grouped.values())
+        for result in results:
+            result["local_ports"].sort()
+        return sorted(results, key=lambda x: (x["process"].lower(), x["hostname"]))

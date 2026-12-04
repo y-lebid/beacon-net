@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="beacon-token" content="{{ session_token }}">
+  <meta name="beacon-status-beta" content="{{ 'true' if status_beta_enabled else 'false' }}">
   <title>Beacon — Outbound Network Telemetry</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}?v={{ version }}-rdns-scrollbar">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}?v={{ version }}-details">
 </head>
 <body>
 
@@ -217,8 +218,8 @@
           >
           <div class="bn-empty-copy">
             <span class="bn-empty-badge" id="mascot-badge">RADAR CLEAR</span>
-            <h3 id="mascot-title">Зовнішніх публічних з'єднань не виявлено</h3>
-            <p id="mascot-desc">Як тільки будь-який процес відкриє вихідний сокет у мережу, він миттєво з'явиться в таблиці вище.</p>
+            <h3 id="mascot-title">No public outbound connections detected</h3>
+            <p id="mascot-desc">When a process opens an outbound network socket, it will appear in the table above.</p>
           </div>
         </div>
       </section>
@@ -282,6 +283,34 @@
     </div>
   </aside>
 
-  <script src="{{ url_for('static', path='js/app.js') }}?v={{ version }}-rdns-scrollbar"></script>
+  <div class="bn-detail-overlay" id="connection-detail-overlay" hidden>
+    <button class="bn-detail-scrim" id="connection-detail-scrim" type="button" aria-label="Close connection details"></button>
+    <aside class="bn-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="connection-detail-title">
+      <header class="bn-detail-header">
+        <div>
+          <span class="bn-detail-kicker">SOCKET INSPECTOR</span>
+          <h2 id="connection-detail-title">CONNECTION DETAILS</h2>
+        </div>
+        <button class="bn-detail-close" id="connection-detail-close" type="button" aria-label="Close details">×</button>
+      </header>
+      <div class="bn-detail-identity">
+        <span class="bn-detail-process" id="detail-process">—</span>
+        <span class="bn-detail-roast" id="detail-roast">—</span>
+      </div>
+      <div class="bn-detail-target">
+        <span>REMOTE TARGET</span>
+        <strong id="detail-target">—</strong>
+      </div>
+      <dl class="bn-detail-fields" id="connection-detail-fields"></dl>
+      <div class="bn-detail-actions">
+        <button class="bn-detail-copy" id="detail-copy-ip" type="button">COPY IP</button>
+        <a class="bn-detail-whois" id="detail-whois" href="#" target="_blank" rel="noopener noreferrer">OPEN WHOIS / RDAP ↗</a>
+      </div>
+      <p class="bn-detail-copy-status" id="detail-copy-status" aria-live="polite"></p>
+      <p class="bn-detail-note">WHOIS / RDAP opens a public lookup in a new tab.</p>
+    </aside>
+  </div>
+
+  <script src="{{ url_for('static', path='js/app.js') }}?v={{ version }}-details"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ import time
 from rich.console import Console
 from rich.live import Live
 
+from beacon import __version__
 from beacon.config import WHITELIST_PATH, add_trusted_process, load_whitelist
 from beacon.database import DB_PATH, ConnectionHistoryDB
 from beacon.monitor import NetworkMonitor
@@ -21,16 +22,42 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _port_number(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a port between 1 and 65535") from exc
+    if not 1 <= parsed <= 65535:
+        raise argparse.ArgumentTypeError("must be a port between 1 and 65535")
+    return parsed
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="beacon",
         description="Real-time outbound process network monitor",
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    parser.add_argument(
         "-i", "--interval",
         type=float,
         default=1.0,
         help="Refresh interval in seconds (default: 1.0)",
+    )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Start the local web dashboard",
+    )
+    parser.add_argument(
+        "--port",
+        type=_port_number,
+        default=8765,
+        help="Web dashboard port (default: 8765)",
     )
     parser.add_argument(
         "--trust",
@@ -63,6 +90,14 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+
+    if args.web:
+        try:
+            from beacon.web.app import run_web_dashboard
+        except ImportError as exc:
+            raise SystemExit('Install the web extra with `pip install "beacon-net[web]"`.') from exc
+        run_web_dashboard(interval=args.interval, port=args.port)
+        return
 
     if args.trust:
         updated = add_trusted_process(args.trust)

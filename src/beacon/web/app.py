@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from html import escape as html_escape
 import json
+import logging
+import os
 import secrets
 import time
 import webbrowser
@@ -11,10 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from beacon import __version__
 from beacon.database import ConnectionHistoryDB
@@ -23,6 +29,7 @@ from beacon.monitor import NetworkMonitor
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
+LOGGER = logging.getLogger(__name__)
 
 BEACON_DIR = Path.home() / ".beacon"
 WHITELIST_PATH = BEACON_DIR / "whitelist.json"
@@ -155,6 +162,7 @@ class TelemetryBroadcaster:
 def create_app(session_token: str | None = None, interval: float = 1.0) -> FastAPI:
     """Create and configure the local Beacon FastAPI application."""
     broadcaster = TelemetryBroadcaster(interval=interval)
+    status_beta_enabled = os.environ.get("BEACON_STATUS_BETA", "").strip() == "1"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -176,9 +184,267 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
+    def render_status(
+        request: Request,
+        *,
+        mode: str,
+        code: int | str,
+        title: str,
+        message: str,
+        detail: str = "",
+        reference: str = "",
+        status_code: int = 200,
+    ) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request=request,
+            name="status.html",
+            context={
+                "version": __version__,
+                "mode": mode,
+                "code": code,
+                "title": title,
+                "message": message,
+                "detail": detail[:280],
+                "reference": reference,
+            },
+            status_code=status_code,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    def error_copy(code: int) -> tuple[str, str]:
+        messages = {
+            400: ("Request rejected", "Check the submitted data and try again."),
+            401: ("Session required", "The session token is missing or invalid. Return to the dashboard and try again."),
+            403: ("Access denied", "This action is not available for the current request."),
+            404: ("Page not found", "The address is incorrect or this route does not exist."),
+            405: ("Action not supported", "This route does not accept that request method."),
+            408: ("Request timed out", "The local service could not finish the request in time."),
+            422: ("Could not validate data", "One or more fields have an invalid format."),
+            429: ("Too many requests", "Wait a moment, then try again."),
+            500: ("Beacon internal error", "The service encountered an unexpected error. Check the terminal using the incident ID."),
+            502: ("Service temporarily unavailable", "The local server received an invalid response."),
+            503: ("Beacon temporarily unavailable", "The service is paused or still starting up."),
+            504: ("Service timed out", "The request took too long. Try again."),
+        }
+        return messages.get(code, ("Something went wrong", "Check the code and cause below, then return to the dashboard."))
+
+    def emergency_status_response(
+        *,
+        code: int,
+        title: str,
+        message: str,
+        detail: str = "",
+        reference: str = "",
+        status_code: int = 500,
+    ) -> HTMLResponse:
+        safe_code = html_escape(str(code))
+        safe_title = html_escape(title)
+        safe_message = html_escape(message)
+        cause_row = (
+            f'<p><span>CAUSE</span><strong>{html_escape(detail[:280])}</strong></p>'
+            if detail
+            else ""
+        )
+        incident_row = (
+            f'<p><span>INCIDENT ID</span><strong>{html_escape(reference)}</strong></p>'
+            if reference
+            else ""
+        )
+        page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{safe_code} · {safe_title} · Beacon</title><style>
+*{{box-sizing:border-box}}html,body{{min-height:100%;margin:0}}body{{min-height:100vh;display:grid;place-items:center;overflow:auto;background:#090b0f;color:#fff;font-family:Consolas,monospace;text-align:center}}
+body:before{{position:fixed;inset:0;content:"";background-image:linear-gradient(#ffffff09 1px,transparent 1px),linear-gradient(90deg,#ffffff09 1px,transparent 1px);background-size:32px 32px;pointer-events:none}}
+body:after{{position:fixed;z-index:0;top:50%;left:50%;width:150vmin;aspect-ratio:1;border:1px solid #f8514922;border-radius:50%;content:"";transform:translate(-50%,-50%);background:repeating-radial-gradient(circle,transparent 0 15%,#f8514918 15.1% 15.25%,transparent 15.35% 25%);box-shadow:inset 0 0 100px #f8514910;pointer-events:none}}
+main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{margin:0;font-size:clamp(48px,15vw,168px);font-weight:800;letter-spacing:.08em}}.label{{margin:30px 0 0;color:#ffffffd1;font-size:clamp(18px,3vw,24px);font-weight:700;letter-spacing:.15em}}h1{{margin:27px 0 0;font-size:clamp(25px,4.5vw,36px)}}.message{{margin:18px auto 0;color:#ffffffdf;font:21px/1.7 Arial,sans-serif}}.diagnostics{{display:grid;gap:14px;width:min(100%,900px);margin:27px auto 0;font-size:16px;text-align:left}}.diagnostics p{{display:grid;grid-template-columns:150px minmax(0,1fr);gap:21px;margin:0}}.diagnostics span{{color:#ffffff99}}.diagnostics strong{{overflow-wrap:anywhere}}a{{display:inline-flex;min-width:min(312px,100%);min-height:72px;align-items:center;justify-content:center;margin-top:45px;padding:20px 33px;border:1px solid #f0a51b;border-radius:3px;background:#e69513;color:#fff;font-weight:800;letter-spacing:.1em;text-decoration:none}}@media(max-width:520px){{main{{padding:24px 14px}}.brand{{font-size:clamp(48px,15vw,72px)}}.label{{margin-top:20px;font-size:clamp(13px,4vw,18px)}}h1{{margin-top:20px;font-size:clamp(22px,6vw,28px)}}.message{{font-size:17px}}.diagnostics{{gap:10px;margin-top:20px;font-size:12px}}.diagnostics p{{grid-template-columns:76px minmax(0,1fr);gap:10px}}a{{min-width:min(280px,100%);min-height:60px;margin-top:30px;padding:16px 20px;font-size:13px}}}}
+</style></head><body><main><p class="brand">BEACON</p><p class="label">HTTP {safe_code} // SYSTEM ALERT</p><h1>{safe_title}</h1><p class="message">{safe_message}</p><section class="diagnostics">{cause_row}{incident_row}</section><a href="/">RETURN TO BEACON</a></main></body></html>"""
+        return HTMLResponse(page, status_code=status_code)
+
+    def safe_render_status(request: Request, **context: Any) -> HTMLResponse:
+        try:
+            return render_status(request, **context)
+        except Exception as exc:
+            reference = context.get("reference") or secrets.token_hex(4).upper()
+            LOGGER.error(
+                "Status template failed [%s]",
+                reference,
+                exc_info=(type(exc), exc, exc.__traceback__),
+            )
+            return emergency_status_response(
+                code=500,
+                title="Beacon status page unavailable",
+                message="The status screen could not load. Check the terminal for the incident details.",
+                detail=f"{type(exc).__name__}: {exc}",
+                reference=reference,
+            )
+
+    async def handle_status_http_error(request: Request, exc: StarletteHTTPException):
+        code = exc.status_code if 400 <= exc.status_code <= 599 else 500
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        title, message = error_copy(code)
+        return safe_render_status(
+            request,
+            mode="error",
+            code=code,
+            title=title,
+            message=message,
+            detail=detail,
+            status_code=code,
+        )
+
+    async def handle_status_validation_error(request: Request, exc: RequestValidationError):
+        title, message = error_copy(422)
+        return safe_render_status(
+            request,
+            mode="error",
+            code=422,
+            title=title,
+            message=message,
+            detail="The status request contains invalid parameters.",
+            status_code=422,
+        )
+
+    async def handle_status_unexpected_error(request: Request, exc: Exception):
+        reference = secrets.token_hex(4).upper()
+        LOGGER.error(
+            "Status service failed [%s]",
+            reference,
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+        return emergency_status_response(
+            code=500,
+            title="Beacon status service failed",
+            message="The status service encountered an error. Check the terminal using the incident ID.",
+            detail=f"{type(exc).__name__}: {exc}",
+            reference=reference,
+        )
+
+    status_app = FastAPI(
+        title="Beacon Status",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    status_app.add_exception_handler(StarletteHTTPException, handle_status_http_error)
+    status_app.add_exception_handler(RequestValidationError, handle_status_validation_error)
+    status_app.add_exception_handler(Exception, handle_status_unexpected_error)
+
+    @status_app.get("/", response_class=HTMLResponse)
+    async def status_page(request: Request) -> HTMLResponse:
+        params = request.query_params
+        mode = "paused" if params.get("mode") == "paused" else "error"
+        if mode == "paused":
+            return safe_render_status(
+                request,
+                mode="paused",
+                code="PAUSED",
+                title="Monitoring paused",
+                message="",
+            )
+
+        try:
+            code = int(params.get("code", "500"))
+        except (TypeError, ValueError):
+            code = 500
+        code = code if 400 <= code <= 599 else 500
+        title, message = error_copy(code)
+        return safe_render_status(
+            request,
+            mode="error",
+            code=code,
+            title=title,
+            message=message,
+            detail=params.get("detail", ""),
+            reference=params.get("reference", ""),
+            status_code=code,
+        )
+
+    @status_app.get("/{path:path}", response_class=HTMLResponse)
+    async def status_not_found(path: str) -> HTMLResponse:
+        raise HTTPException(status_code=404, detail=f"Status route /{path} was not found")
+
+    if status_beta_enabled:
+        app.mount("/status", status_app, name="status")
+
     def verify_token(x_beacon_token: str | None) -> None:
         if not x_beacon_token or not secrets.compare_digest(x_beacon_token, app.state.session_token):
             raise HTTPException(status_code=401, detail="Invalid or missing session token")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http_error(request: Request, exc: StarletteHTTPException):
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        LOGGER.warning("HTTP %s %s: %s", exc.status_code, request.url.path, detail or exc.detail)
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(
+                {"detail": exc.detail},
+                status_code=exc.status_code,
+                headers=exc.headers,
+            )
+        if not status_beta_enabled:
+            return JSONResponse(
+                {"detail": exc.detail},
+                status_code=exc.status_code,
+                headers=exc.headers,
+            )
+        title, message = error_copy(exc.status_code)
+        return safe_render_status(
+            request,
+            mode="error",
+            code=exc.status_code,
+            title=title,
+            message=message,
+            detail=detail,
+            status_code=exc.status_code,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(request: Request, exc: RequestValidationError):
+        LOGGER.warning("HTTP 422 %s: request validation failed", request.url.path)
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+        if not status_beta_enabled:
+            return JSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+        title, message = error_copy(422)
+        return safe_render_status(
+            request,
+            mode="error",
+            code=422,
+            title=title,
+            message=message,
+            status_code=422,
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, exc: Exception):
+        reference = secrets.token_hex(4).upper()
+        detail = f"{type(exc).__name__}: {exc}" or type(exc).__name__
+        LOGGER.error(
+            "Unhandled web error [%s] on %s",
+            reference,
+            request.url.path,
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+        message = "The service encountered an unexpected error. Check the terminal using the incident ID."
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(
+                {"detail": detail, "reference": reference},
+                status_code=500,
+            )
+        if not status_beta_enabled:
+            return JSONResponse(
+                {"detail": "Internal Server Error", "reference": reference},
+                status_code=500,
+            )
+        return safe_render_status(
+            request,
+            mode="error",
+            code=500,
+            title="Beacon internal error",
+            message=message,
+            detail=detail,
+            reference=reference,
+            status_code=500,
+        )
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
@@ -188,16 +454,18 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
             context={
                 "version": __version__,
                 "session_token": app.state.session_token,
+                "status_beta_enabled": status_beta_enabled,
             },
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket, token: str = Query(default="")) -> None:
+        await websocket.accept()
         if not token or not secrets.compare_digest(token, app.state.session_token):
             await websocket.close(code=4401, reason="Unauthorized")
             return
 
-        await websocket.accept()
         broadcaster.clients.add(websocket)
         try:
             if broadcaster.latest_snapshot:

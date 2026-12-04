@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="beacon-token" content="">
+  <title>{{ code }} · {{ title }} · Beacon</title>
+  <link rel="stylesheet" href="/static/css/style.css?v={{ version }}-status">
+</head>
+<body class="bn-status-page {% if mode == 'paused' %}is-paused{% else %}is-error{% endif %}">
+  <main class="bn-status-stage" aria-live="polite">
+    <div class="bn-status-backdrop" aria-hidden="true">
+      {% if mode == 'paused' %}
+        <div class="bn-status-radar-backdrop"><span></span><i></i><b></b></div>
+        <div class="bn-status-background-symbol pause-symbol"><i></i><i></i></div>
+      {% else %}
+        <div class="bn-status-error-backdrop"><span></span><i></i><b></b></div>
+        <div class="bn-status-background-code">{{ code }}</div>
+      {% endif %}
+    </div>
+
+    <section class="bn-status-content">
+      <p class="bn-status-brand-name">BEACON</p>
+      {% if mode == 'paused' %}
+        <p class="bn-status-label">MONITORING PAUSED</p>
+      {% else %}
+        <p class="bn-status-label">HTTP {{ code }} // SYSTEM ALERT</p>
+      {% endif %}
+      {% if mode != 'paused' %}
+        <h1>{{ title }}</h1>
+        <p class="bn-status-message">{{ message }}</p>
+        {% if detail or reference %}
+          <div class="bn-status-diagnostics">
+            {% if detail %}<p><span>CAUSE</span><strong>{{ detail }}</strong></p>{% endif %}
+            {% if reference %}<p><span>INCIDENT ID</span><strong>{{ reference }}</strong></p>{% endif %}
+          </div>
+        {% endif %}
+      {% endif %}
+
+      {% if mode == 'paused' %}
+        <a class="bn-status-action" href="/">RESUME MONITORING</a>
+      {% else %}
+        <a class="bn-status-action" href="/">RETURN TO BEACON</a>
+        <p class="bn-status-footnote">If this keeps happening, match the incident ID with the terminal log.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

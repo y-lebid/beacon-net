@@ -1,4 +1,4 @@
-# 🥓 Beacon
+# Beacon
 
 [![CI](https://github.com/y-lebid/beacon-net/actions/workflows/ci.yml/badge.svg)](https://github.com/y-lebid/beacon-net/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/y-lebid/beacon-net?label=Release)](https://github.com/y-lebid/beacon-net/releases)
@@ -7,61 +7,75 @@
 [![Report Bug](https://img.shields.io/badge/Report-a%20bug-2ea44f?logo=github)](https://github.com/y-lebid/beacon-net/issues/new)
 [![Monobank](https://img.shields.io/badge/Monobank-Donate%20🐈‍⬛-000000?style=flat&labelColor=1D2026&color=FA5255)](https://send.monobank.ua/jar/9pR25PQ1MV)
 
-Beacon is a terminal dashboard for seeing which processes connect to public internet hosts. Install with `pip install beacon-net` or download a verified binary from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest).
+**English** · [Українська](README.uk.md)
 
-![Beacon v1.1.0 live monitor showing grouped outbound targets, socket states, and roast levels](assets/preview.png)
+Beacon is a local network monitor that shows which processes connect to public internet hosts. Version `2.0.0rc1` is the first release candidate for Beacon 2.0. It includes a live terminal view, a local web dashboard, background reverse DNS, and SQLite connection history.
 
-*Beacon v1.1.0 live monitor: 29 unique targets and their process, remote address, socket state, and roast level.*
+> This is pre-release software. Use the source installation below to try `2.0.0rc1`. The regular `pip install beacon-net` command installs the latest stable package, if one is published.
 
-![Six-second illustrative Beacon dashboard demo with sample data changing between refreshes](assets/demo.gif)
+### Documentation
 
-*Six-second illustrative demo using sample data; rows and socket counts change on each one-second refresh.*
+- [English user guide (PDF)](docs/beacon-v2.0.0rc1-en.pdf)
+- [Український посібник (PDF)](docs/beacon-v2.0.0rc1-uk.pdf)
+- [English guide source](docs/beacon-v2.0.0rc1-en.md) · [українське джерело](docs/beacon-v2.0.0rc1-uk.md)
+- [Roast-level rules](docs/roast-levels.md)
+
+## Dashboard
+
+![Beacon 2.0 web dashboard with live connection telemetry, roast levels, and process details](assets/web-dashboard.png)
+
+*Live Beacon dashboard. Remote endpoint values in this screenshot have been blurred.*
+
+The terminal dashboard is also available:
+
+![Beacon terminal dashboard showing grouped outbound targets and roast levels](assets/preview.png)
+
+The animated preview uses illustrative data:
+
+![Illustrative Beacon dashboard demo](assets/demo.gif)
 
 ## Features
 
-- Live IPv4/IPv6 connection monitoring, refreshed once per second by default.
-- Public-IP filtering, socket grouping, and background reverse DNS.
-- Process trust list with four roast levels: `RAW`, `SIZZLING`, `CRISPY`, and `BURNT` ([classification details](docs/roast-levels.md)).
-- Local SQLite history with new-target markers and suspicious-record filters.
-- Local data protections, including POSIX file permissions and symlink checks.
+- Monitor public IPv4 and IPv6 connections by process, remote target, port, and socket state.
+- Group duplicate sockets and refresh the terminal or web dashboard once per second by default.
+- Inspect a connection in the web dashboard for its executable path, local port, and first history observation; copy an IP or open an external WHOIS/RDAP lookup.
+- Resolve reverse DNS in the background with a bounded cache. Recognize Google, Cloudflare, Discord, and Microsoft hostnames when DNS provides a matching PTR name.
+- Classify connections as `RAW`, `SIZZLING`, `CRISPY`, or `BURNT` based on socket state, process trust, and destination port ([classification details](docs/roast-levels.md)).
+- Save connection history in a local SQLite database and filter new or suspicious targets.
+- Manage the process whitelist in the dashboard or CLI.
 
-History is local to the user account. The observation count is accumulated from socket counts on each scan; it is not a count of distinct TCP sessions. See [Security and data storage](#security-and-data-storage) for access and permission limits.
+Reverse DNS depends on the local network resolver and remote PTR records. Provider labels are best-effort hostname matches, not verified ownership or safety ratings. WHOIS/RDAP opens an external lookup only when selected.
 
 ## Install
 
-### Prebuilt binaries (no Python required)
+### Prebuilt release binaries
 
-Download the matching binary and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
+When release assets are published, download the matching binary and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases). Available build targets are Windows x64/ARM64 and Linux x64/ARM64. Run `beacon.bat` on Windows or extract the Linux archive and run `./beacon`.
 
-- Windows x64: `beacon-windows-x64.exe` and `beacon.bat`.
-- Windows ARM64: `beacon-windows-arm64.exe` and `beacon.bat`.
-- Linux x64/ARM64: the matching `.tar.gz` archive.
-
-If you downloaded every release asset, verify them from that directory with:
+Verify a downloaded file against `SHA256SUMS.txt`:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
 ```
 
-On Windows, compare the executable's hash in PowerShell:
+On Windows, calculate the executable hash with PowerShell and compare it to its entry in the checksum file:
 
 ```powershell
 Get-FileHash .\beacon-windows-x64.exe -Algorithm SHA256
 ```
 
-Compare the reported hash with the matching executable entry in `SHA256SUMS.txt` (use the ARM64 filename for an ARM64 build).
+### Try the 2.0.0 release candidate from source
 
-Run `beacon.bat` on Windows, or extract the Linux archive and run `./beacon`.
-
-### Install from source (Python 3.10+ required)
+Python 3.10 or newer is required.
 
 ```bash
 git clone https://github.com/y-lebid/beacon-net.git
 cd beacon-net
+git checkout v2.0.0rc1
 python -m venv .venv
 ```
 
-Activate the environment and install Beacon:
+Activate the environment, then install the web dependencies:
 
 ```bash
 # Linux / macOS
@@ -70,62 +84,66 @@ source .venv/bin/activate
 # Windows PowerShell
 .venv\Scripts\Activate.ps1
 
-pip install -e .
+python -m pip install -e ".[web]"
 ```
 
-## CLI
+## Run Beacon
 
-```text
-beacon [-h] [-i INTERVAL] [--trust PROCESS] [--whitelist]
-       [--history] [--suspicious] [--limit N]
-```
-
-Examples:
+Start the terminal monitor:
 
 ```bash
-# Start the live monitor (one-second refresh by default)
 beacon
-
-# Refresh every two seconds
-beacon --interval 2
-
-# Show the whitelist path and trusted process names
-beacon --whitelist
-
-# Trust a process name (comparison is case-insensitive)
-beacon --trust ProtonVPN.Client.exe
-
-# Show the 30 most recently observed history records
-beacon --history
-
-# Show up to 100 suspicious records
-beacon --history --suspicious --limit 100
 ```
 
-`--suspicious` filters history to `BURNT` and `CRISPY` records and is intended to be used with `--history`. `--limit` must be a positive integer and defaults to 30.
-
-![Beacon history view showing saved remote targets, observation counts, timestamps, and roast levels](assets/history.png)
-
-### Security and data storage
-
-The whitelist and database are stored under `~/.beacon`. On POSIX systems, Beacon sets the directory permissions to `0700` and the whitelist, database, and existing SQLite sidecar files to `0600`. Whitelist updates use an atomic replacement. Beacon refuses to use the config directory, whitelist, database, or database sidecars when the target itself is a symlink. On Windows, the files use the permissions inherited from the user's account and directory ACLs.
-
-Beacon may need elevated permissions to read sockets owned by protected processes. Without them, those processes can appear as `Restricted (PID …)` and are classified as untrusted until their process name can be read.
-
-## Development and tests
-
-Install development dependencies and run the suite:
+Start the local web dashboard at `http://127.0.0.1:8765`:
 
 ```bash
-pip install -e ".[dev]"
-pytest -v
+beacon --web
 ```
 
-GitHub Actions runs pytest on Python 3.10 through 3.14 and runs Bandit and `pip-audit` on pushes and pull requests targeting `main` or `master`. Pushing a `v*` tag builds Windows x64/ARM64 and Linux x64/ARM64 release artifacts, smoke-tests the binaries, and attaches them with SHA-256 checksums.
+Change the refresh interval or web port:
 
-## Roadmap
+```bash
+beacon --interval 2
+beacon --web --port 9000
+```
 
-- [x] Live terminal dashboard, socket filtering, grouping, and background DNS
-- [x] Persistent whitelist and roast-level classification
-- [x] SQLite connection history, new-target marking, suspicious-history filtering, and local data hardening (v1.1.0)
-- [ ] Local web dashboard with FastAPI and WebSockets (planned for v2.0.0)
+Other CLI commands:
+
+```bash
+beacon --version
+beacon --whitelist
+beacon --trust ExampleApp.exe
+beacon --history --limit 100
+beacon --history --suspicious
+```
+
+`--suspicious` shows `BURNT` and `CRISPY` history records. `--limit` must be a positive number and defaults to 30.
+
+The web server binds to `127.0.0.1` and is intended for local use. It uses a per-run session token for dashboard API and WebSocket access.
+
+## Data and privacy
+
+Beacon stores its whitelist and history database under `~/.beacon` (`%USERPROFILE%\.beacon` on Windows). On POSIX systems, Beacon uses owner-only directory and file permissions and checks for symlinks on protected paths. On Windows, access follows the current user's directory permissions and ACLs.
+
+History stays in the local SQLite database unless you choose an external lookup. Observation counts accumulate socket counts across scans; they do not represent distinct TCP sessions. Beacon may need elevated permissions to inspect sockets owned by protected processes. Without access, a process can appear as restricted or unknown.
+
+## Status screens beta
+
+The separate pause/error status screens are experimental and disabled by default. The normal dashboard remains the default experience. To preview the beta in PowerShell, set `BEACON_STATUS_BETA=1` before starting Beacon; see [beta instructions](beta/status-pages/README.md).
+
+## Development
+
+Install development and web dependencies:
+
+```bash
+python -m pip install -e ".[dev,web]"
+```
+
+The PDF guides are generated from the Markdown sources with `python scripts/build_user_guides.py` (requires Chrome, Chromium, or Edge).
+
+Run the automated checks locally with `pytest -v`. GitHub Actions runs the suite on Python 3.10–3.14 and performs Bandit and `pip-audit` scans. Release builds are produced from version tags for Windows and Linux x64/ARM64.
+
+## Release status
+
+`2.0.0rc1` is a preview release of Beacon 2.0. Features and behavior may change before the stable release. Feedback and bug reports are welcome.

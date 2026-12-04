@@ -4,14 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "beacon-net"
-version = "1.1.0"
-description = "Real-time terminal monitor for outbound process network activity"
+version = "2.0.0rc1"
+description = "Local terminal and web monitor for outbound process network activity"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "psutil>=5.9.0",
     "rich>=13.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/y-lebid/beacon-net"
+Repository = "https://github.com/y-lebid/beacon-net"
+Issues = "https://github.com/y-lebid/beacon-net/issues"
+English-README = "https://github.com/y-lebid/beacon-net/blob/master/README.md"
+Ukrainian-README = "https://github.com/y-lebid/beacon-net/blob/master/README.uk.md"
+Documentation = "https://github.com/y-lebid/beacon-net/tree/master/docs"
 
 [project.scripts]
 beacon = "beacon.cli:main"
@@ -22,6 +30,7 @@ where = ["src"]
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "httpx>=0.27.0",
 ]
 web = [
     "fastapi>=0.115.0",

@@ -1,8 +1,11 @@
 const SESSION_TOKEN = document.querySelector('meta[name="beacon-token"]')?.content || '';
+const STATUS_BETA = document.querySelector('meta[name="beacon-status-beta"]')?.content === 'true';
+let leavingPage = false;
 let isPaused = false;
 let activeFilter = 'ALL';
 let latestConnections = [];
 let latestCounts = { BURNT: 0, CRISPY: 0, SIZZLING: 0, RAW: 0 };
+let lastFocusedConnectionRow = null;
 
 function updateNavLine(btn) {
   const line = document.getElementById('nav-indicator');
@@ -50,15 +53,16 @@ function setStreamState(state, label) {
 }
 
 function togglePause() {
-  isPaused = !isPaused;
-  const label = document.getElementById('pause-label');
-  if (isPaused) {
-    setStreamState('paused', 'STREAM FROZEN');
-    if (label) label.textContent = 'RESUME';
-  } else {
-    setStreamState('live', 'STREAM LIVE');
-    if (label) label.textContent = 'PAUSE';
+  if (STATUS_BETA) {
+    leavingPage = true;
+    window.location.assign('/status?mode=paused');
+    return;
   }
+
+  isPaused = !isPaused;
+  setStreamState(isPaused ? 'paused' : 'live', isPaused ? 'STREAM PAUSED' : 'STREAM LIVE');
+  const label = document.getElementById('pause-label');
+  if (label) label.textContent = isPaused ? 'RESUME' : 'PAUSE';
 }
 
 function setRoastFilter(filterName, btn) {
@@ -76,6 +80,68 @@ function escapeHtml(str) {
     .replaceAll('"', '&quot;');
 }
 
+function showClientStatus(code, title, message, detail = '') {
+  let overlay = document.getElementById('bn-client-status');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'bn-client-status';
+    overlay.className = 'bn-client-status';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <main class="bn-status-stage is-error" aria-live="polite">
+      <div class="bn-status-backdrop" aria-hidden="true">
+        <div class="bn-status-error-backdrop"><span></span><i></i><b></b></div>
+        <div class="bn-status-background-code">${escapeHtml(code)}</div>
+      </div>
+      <section class="bn-status-content">
+        <p class="bn-status-brand-name">BEACON</p>
+        <p class="bn-status-label">HTTP ${escapeHtml(code)} // SYSTEM ALERT</p>
+        <h1>${escapeHtml(title)}</h1>
+        <p class="bn-status-message">${escapeHtml(message)}</p>
+        ${detail ? `<div class="bn-status-diagnostics"><p><span>CAUSE</span><strong>${escapeHtml(detail)}</strong></p></div>` : ''}
+        <button class="bn-status-action" type="button" onclick="window.location.reload()">TRY AGAIN</button>
+        <p class="bn-status-footnote">Make sure Beacon is running, then try again.</p>
+      </section>
+    </main>`;
+}
+
+function clearClientStatus() {
+  document.getElementById('bn-client-status')?.remove();
+}
+
+async function apiFetch(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    if (STATUS_BETA) showClientStatus(503, 'Beacon is unreachable', 'The local web server is not responding.');
+    return null;
+  }
+
+  if (!response.ok) {
+    if (!STATUS_BETA) return response;
+    let payload = {};
+    try {
+      payload = await response.json();
+    } catch {
+      payload = {};
+    }
+    const detail = typeof payload.detail === 'string'
+      ? payload.detail
+      : response.status === 422
+        ? 'Check the format of the submitted data.'
+        : '';
+    const query = new URLSearchParams({ code: String(response.status) });
+    if (detail) query.set('detail', detail);
+    if (payload.reference) query.set('reference', payload.reference);
+    leavingPage = true;
+    window.location.assign(`/status?${query.toString()}`);
+    return null;
+  }
+  return response;
+}
+
 function formatRemoteTarget(hostname, provider, remoteIp, port) {
   const host = hostname || remoteIp || '';
   const providerTag = provider
@@ -83,6 +149,75 @@ function formatRemoteTarget(hostname, provider, remoteIp, port) {
     : '';
   const title = remoteIp && host !== remoteIp ? ` title="IP: ${escapeHtml(remoteIp)}"` : '';
   return `<span${title}>${escapeHtml(host)}${providerTag}:${escapeHtml(port || '')}</span>`;
+}
+
+function connectionKey(row) {
+  return `${row.pid}:${row.process}:${row.remote_ip}:${row.remote_port}`;
+}
+
+function renderConnectionDetails(row) {
+  if (!row) return;
+  const hostname = row.hostname && row.hostname !== row.remote_ip ? row.hostname : '';
+  const provider = row.provider ? ` (${row.provider})` : '';
+  const remote = hostname
+    ? `${hostname}${provider} · ${row.remote_ip}:${row.remote_port}`
+    : `${row.remote_ip}:${row.remote_port}`;
+  const localPorts = Array.isArray(row.local_ports) ? row.local_ports.join(', ') : '';
+  const fields = [
+    ['PROCESS ID', row.pid || '—'],
+    ['EXECUTABLE PATH', row.exe_path || 'Unavailable (restricted process or process exited)'],
+    ['LOCAL PORT(S)', localPorts || 'Unavailable'],
+    ['REMOTE PORT', row.remote_port || '—'],
+    ['CONNECTION STATE', row.status || '—'],
+    ['OPEN SOCKETS', row.sockets || 1],
+    ['FIRST SEEN (UTC)', row.first_seen ? `${row.first_seen} UTC` : 'Not recorded']
+  ];
+
+  document.getElementById('detail-process').textContent = row.process || 'Unknown process';
+  document.getElementById('detail-target').textContent = remote;
+  const roast = document.getElementById('detail-roast');
+  roast.textContent = row.roast || 'RAW';
+  roast.className = `bn-detail-roast val-${String(row.roast || 'RAW').toLowerCase()}`;
+  document.getElementById('connection-detail-fields').innerHTML = fields.map(([label, value]) => `
+    <div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>
+  `).join('');
+  document.getElementById('detail-copy-status').textContent = '';
+  document.getElementById('detail-copy-status').classList.remove('is-error');
+  const whois = document.getElementById('detail-whois');
+  whois.href = `https://rdap.org/ip/${encodeURIComponent(row.remote_ip)}`;
+  document.getElementById('detail-copy-ip').dataset.ip = row.remote_ip || '';
+}
+
+function openConnectionDetails(key, trigger) {
+  const row = latestConnections.find((connection) => connectionKey(connection) === key);
+  if (!row) return;
+  lastFocusedConnectionRow = trigger;
+  renderConnectionDetails(row);
+  document.getElementById('connection-detail-overlay').hidden = false;
+  document.body.classList.add('bn-detail-open');
+  document.getElementById('connection-detail-close').focus();
+}
+
+function closeConnectionDetails() {
+  const overlay = document.getElementById('connection-detail-overlay');
+  if (!overlay || overlay.hidden) return;
+  overlay.hidden = true;
+  document.body.classList.remove('bn-detail-open');
+  if (lastFocusedConnectionRow?.isConnected) lastFocusedConnectionRow.focus();
+  lastFocusedConnectionRow = null;
+}
+
+async function copyConnectionIp() {
+  const ip = document.getElementById('detail-copy-ip')?.dataset.ip;
+  const status = document.getElementById('detail-copy-status');
+  if (!ip || !status) return;
+  try {
+    await navigator.clipboard.writeText(ip);
+    status.textContent = 'IP ADDRESS COPIED';
+  } catch {
+    status.textContent = 'Clipboard access is unavailable';
+    status.classList.add('is-error');
+  }
 }
 
 const traceAnim = {
@@ -166,8 +301,7 @@ function animateNumber(elId, targetValue) {
 }
 
 function renderSnapshot(data) {
-  if (isPaused) return;
-
+  if (isPaused && !STATUS_BETA) return;
   latestConnections = data.connections || [];
   const counts = data.counts || { BURNT: 0, CRISPY: 0, SIZZLING: 0, RAW: 0 };
   const total = data.total_sockets || 0;
@@ -291,19 +425,26 @@ function renderFilteredTable() {
   const nextKeys = new Set();
 
   filtered.forEach((row, idx) => {
-    const key = `${row.pid}:${row.process}:${row.remote_ip}:${row.remote_port}`;
+    const key = connectionKey(row);
     nextKeys.add(key);
-    const fp = `${idx}|${row.sockets}|${row.status}|${row.roast}|${row.trusted}|${row.is_new}|${row.hostname}|${row.provider}`;
+    const fp = `${idx}|${row.sockets}|${row.status}|${row.roast}|${row.trusted}|${row.is_new}|${row.hostname}|${row.provider}|${row.exe_path}|${(row.local_ports || []).join(',')}|${row.first_seen}`;
     let tr = existing.get(key);
 
     if (!tr) {
       tr = document.createElement('tr');
       tr.dataset.key = key;
       tr.dataset.roast = row.roast;
+      tr.dataset.detailKey = key;
+      tr.tabIndex = 0;
+      tr.title = 'Open connection details';
+      tr.setAttribute('aria-label', `View connection details for ${row.process} at ${row.remote_ip}:${row.remote_port}`);
       tr.dataset.fp = fp;
       tr.innerHTML = buildTableRowHtml(row, idx);
     } else if (tr.dataset.fp !== fp) {
       tr.dataset.roast = row.roast;
+      tr.dataset.detailKey = key;
+      tr.title = 'Open connection details';
+      tr.setAttribute('aria-label', `View connection details for ${row.process} at ${row.remote_ip}:${row.remote_port}`);
       tr.dataset.fp = fp;
       tr.innerHTML = buildTableRowHtml(row, idx);
     }
@@ -428,22 +569,22 @@ function drawTelemetryTrace(series) {
 const MASCOT_TIPS = [
   {
     badge: 'RADAR CLEAR',
-    title: 'Зовнішніх публічних з’єднань не виявлено',
-    desc: 'Як тільки будь-який процес відкриє вихідний сокет у мережу, він миттєво з’явиться в таблиці вище.'
+    title: 'No public outbound connections detected',
+    desc: 'When a process opens an outbound network socket, it will appear in the table above.'
   },
   {
     badge: '127.0.0.1 BOUND',
-    title: 'Телеметрія працює виключно локально',
-    desc: 'Дані скануються через psutil і не покидають твою машину. Захищено токеном сесії.'
+    title: 'Telemetry runs locally',
+    desc: 'Connections are scanned with psutil and stay on your machine. The session is protected by a token.'
   }
 ];
 
 const BYTE_QUOTES = [
-  'Сокети під наглядом. Жоден підозрілий пакет не прослизне.',
-  'Підказка: введи "?" або "matrix" або "bacon" у рядок фільтра >_',
-  '127.0.0.1 — мій дім. Все сканується локально, без хмар.',
-  'Порада: клікни 3 рази по логотипу BEACON або 5 разів по мені.',
-  'SIZZLING — ок, CRISPY — нестандартний порт, BURNT — час перевірити!'
+  'Sockets monitored. No suspicious packet gets by.',
+  'Tip: enter "?", "matrix", or "bacon" in the filter prompt >_',
+  '127.0.0.1 is home. Everything is scanned locally, with no cloud.',
+  'Tip: click the BEACON logo 3 times or click me 5 times.',
+  'SIZZLING is standard, CRISPY is a custom port, BURNT needs a closer look!'
 ];
 
 let tipIdx = 0;
@@ -503,8 +644,8 @@ function pokeMascot() {
     showMascotToast(
       `ACHIEVEMENT // x${pokeCount} POKES`,
       active
-        ? 'BACON WHISPERER! Увімкнено режим EXTRA CRISPY SIZZLE.'
-        : 'Повернуто стандартний графітовий режим.',
+        ? 'BACON WHISPERER! EXTRA CRISPY SIZZLE mode enabled.'
+        : 'Standard graphite theme restored.',
       5000
     );
     return;
@@ -514,7 +655,7 @@ function pokeMascot() {
   if (latestCounts.BURNT > 0 && pokeCount % 2 === 1) {
     showMascotToast(
       'BYTE // ALERT',
-      `Обережно: бачу ${latestCounts.BURNT} неперевірених BURNT-сокетів! Перевір таблицю.`
+      `Careful: ${latestCounts.BURNT} untrusted BURNT sockets detected. Check the table.`,
     );
   } else {
     const quote = BYTE_QUOTES[(pokeCount - 1) % BYTE_QUOTES.length];
@@ -540,7 +681,7 @@ function pokeLogo() {
     animateMascot('is-disco');
     showMascotToast(
       isBacon ? '*TSSSSH!*' : 'BACK TO RADAR',
-      isBacon ? 'Режим BACON активовано. Пора смажити підозрілі пакети!' : 'Класичний логотип BEACON повернуто.'
+      isBacon ? 'BACON mode enabled. Time to sizzle those suspicious packets!' : 'The classic BEACON logo is back.'
     );
   }
 }
@@ -560,7 +701,7 @@ function handleSearchInput() {
       lastSecretCmd = raw;
       showMascotToast(
         'SECRET COMMANDS // >_',
-        'Введи: "matrix" (CRT-режим), "bacon" (sizzle-тема), "who" (про маскота), "reset" (скинути). Або натисни Konami-код!',
+        'Enter "matrix" (CRT mode), "bacon" (sizzle theme), "who" (mascot info), or "reset". Or try the Konami code!',
         6500
       );
     } else if (raw === 'matrix' || raw === 'hack') {
@@ -570,7 +711,7 @@ function handleSearchInput() {
       animateMascot('is-disco');
       showMascotToast(
         'MATRIX // ROOT',
-        on ? 'WE ARE IN. Активовано зелений CRT-термінал.' : 'Matrix-режим вимкнено.'
+        on ? 'WE ARE IN. Green CRT terminal enabled.' : 'Matrix mode disabled.'
       );
     } else if (raw === 'bacon' || raw === 'sizzle') {
       lastSecretCmd = raw;
@@ -579,19 +720,19 @@ function handleSearchInput() {
       animateMascot('is-disco');
       showMascotToast(
         'EXTRA CRISPY',
-        on ? 'SIZZLE OVERDRIVE активовано!' : 'Sizzle-режим вимкнено.'
+        on ? 'SIZZLE OVERDRIVE enabled!' : 'Sizzle mode disabled.'
       );
     } else if (raw === 'who' || raw === 'whoami') {
       lastSecretCmd = raw;
       animateMascot('is-poked');
       showMascotToast(
         'BYTE // ID',
-        'Я Byte — кібер-бекон у худі. Пильную твої вихідні з’єднання на 127.0.0.1.'
+        'I’m Byte, the hacker bacon in a hoodie. I watch your outbound connections on 127.0.0.1.'
       );
     } else if (raw === 'reset' || raw === 'clear') {
       lastSecretCmd = raw;
       document.body.classList.remove('ee-matrix', 'ee-sizzle');
-      showMascotToast('SYSTEM RESET', 'Стандартну палітру відновлено.');
+      showMascotToast('SYSTEM RESET', 'Default color palette restored.');
     }
   }
 
@@ -609,7 +750,7 @@ document.addEventListener('keydown', (e) => {
       konamiPos = 0;
       document.body.classList.toggle('ee-matrix');
       animateMascot('is-disco');
-      showMascotToast('KONAMI // UNLOCKED', '30 життів для твоїх сокетів! +100 до кібер-захисту.', 5500);
+      showMascotToast('KONAMI // UNLOCKED', '30 lives for your sockets! +100 cyber defense.', 5500);
     }
   } else {
     konamiPos = key === KONAMI_SEQ[0] ? 1 : 0;
@@ -617,7 +758,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 async function sendTrustAction(endpoint, processName) {
-  await fetch(endpoint, {
+  const response = await apiFetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -625,9 +766,11 @@ async function sendTrustAction(endpoint, processName) {
     },
     body: JSON.stringify({ process: processName })
   });
+  if (!response || !response.ok) return false;
   if (document.getElementById('tab-whitelist')?.classList.contains('active')) {
     loadWhitelist();
   }
+  return true;
 }
 
 async function loadHistory(suspiciousOnly = false, btn = null) {
@@ -635,10 +778,10 @@ async function loadHistory(suspiciousOnly = false, btn = null) {
     btn.parentElement.querySelectorAll('.bn-filter-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
   }
-  const res = await fetch(`/api/history?suspicious=${suspiciousOnly}&limit=100`, {
+  const res = await apiFetch(`/api/history?suspicious=${suspiciousOnly}&limit=100`, {
     headers: { 'X-Beacon-Token': SESSION_TOKEN }
   });
-  if (!res.ok) return;
+  if (!res || !res.ok) return;
   const data = await res.json();
   const tbody = document.getElementById('history-tbody');
   if (!tbody) return;
@@ -663,10 +806,10 @@ async function loadHistory(suspiciousOnly = false, btn = null) {
 }
 
 async function loadWhitelist() {
-  const res = await fetch('/api/whitelist', {
+  const res = await apiFetch('/api/whitelist', {
     headers: { 'X-Beacon-Token': SESSION_TOKEN }
   });
-  if (!res.ok) return;
+  if (!res || !res.ok) return;
   const data = await res.json();
   const tbody = document.getElementById('whitelist-tbody');
   if (!tbody) return;
@@ -690,9 +833,10 @@ async function addWhitelistFromInput() {
   const input = document.getElementById('new-trust-input');
   const val = (input?.value || '').trim();
   if (!val) return;
-  await sendTrustAction('/api/trust', val);
-  input.value = '';
-  loadWhitelist();
+  if (await sendTrustAction('/api/trust', val)) {
+    input.value = '';
+    loadWhitelist();
+  }
 }
 
 function connectTelemetryStream() {
@@ -701,6 +845,7 @@ function connectTelemetryStream() {
   const ws = new WebSocket(wsUrl);
 
   ws.onopen = () => {
+    if (STATUS_BETA) clearClientStatus();
     if (!isPaused) setStreamState('live', 'STREAM LIVE');
   };
 
@@ -712,11 +857,29 @@ function connectTelemetryStream() {
     }
   };
 
-  ws.onclose = () => {
+  ws.onclose = (event) => {
+    if (leavingPage || document.visibilityState === 'hidden') return;
+    if (event.code === 4401 && STATUS_BETA) {
+      leavingPage = true;
+      const query = new URLSearchParams({
+        code: '401',
+        detail: 'The dashboard session is no longer valid. Reload Beacon to start a fresh session.'
+      });
+      window.location.assign(`/status?${query.toString()}`);
+      return;
+    }
     setStreamState('offline', 'DISCONNECTED');
+    if (STATUS_BETA) {
+      const closeDetail = `WebSocket closed with code ${event.code}${event.reason ? `: ${event.reason}` : '.'}`;
+      showClientStatus(503, 'Telemetry stream interrupted', 'Beacon is not sending updates. The dashboard will try to reconnect.', closeDetail);
+    }
     setTimeout(connectTelemetryStream, 2000);
   };
 }
+
+window.addEventListener('pagehide', () => {
+  leavingPage = true;
+});
 
 function syncResponsiveUI() {
   drawTelemetryTrace(traceAnim.current);
@@ -728,6 +891,43 @@ window.addEventListener('resize', syncResponsiveUI);
 document.addEventListener('DOMContentLoaded', () => {
   syncResponsiveUI();
   connectTelemetryStream();
+
+  const socketsTable = document.getElementById('sockets-tbody');
+  socketsTable?.addEventListener('click', (event) => {
+    if (event.target.closest('button, a')) return;
+    const row = event.target.closest('tr[data-detail-key]');
+    if (row) openConnectionDetails(row.dataset.detailKey, row);
+  });
+  socketsTable?.addEventListener('keydown', (event) => {
+    if (!['Enter', ' '].includes(event.key) || event.target.closest('button, a')) return;
+    const row = event.target.closest('tr[data-detail-key]');
+    if (!row) return;
+    event.preventDefault();
+    openConnectionDetails(row.dataset.detailKey, row);
+  });
+  document.getElementById('connection-detail-close')?.addEventListener('click', closeConnectionDetails);
+  document.getElementById('connection-detail-scrim')?.addEventListener('click', closeConnectionDetails);
+  document.getElementById('detail-copy-ip')?.addEventListener('click', copyConnectionIp);
+  document.addEventListener('keydown', (event) => {
+    const overlay = document.getElementById('connection-detail-overlay');
+    if (!overlay || overlay.hidden) return;
+    if (event.key === 'Escape') {
+      closeConnectionDetails();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...overlay.querySelectorAll('button:not([disabled]), a[href]')];
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
 
   const trustInput = document.getElementById('new-trust-input');
   if (trustInput) {
