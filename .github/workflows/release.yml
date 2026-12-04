@@ -62,8 +62,7 @@ jobs:
           Copy-Item "dist/${{ matrix.binary_name }}" "release_assets/${{ matrix.artifact_name }}"
           Copy-Item "scripts/beacon.bat" "release_assets/beacon.bat"
           Copy-Item README.md, README.uk.md, CHANGELOG.md, LICENSE "release_assets/"
-          New-Item -ItemType Directory -Force -Path "release_assets/docs"
-          Copy-Item docs/*.pdf, docs/roast-levels.md "release_assets/docs/"
+          Copy-Item docs/*.pdf, docs/roast-levels.md "release_assets/"
 
       - name: Package Linux tar.gz archive
         if: ${{ matrix.archive }}
@@ -95,7 +94,7 @@ jobs:
       - name: Generate SHA256 checksums
         run: |
           cd all_assets
-          sha256sum * > SHA256SUMS.txt
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
 
       - name: Attach binaries to GitHub Release
         uses: softprops/action-gh-release@v2
