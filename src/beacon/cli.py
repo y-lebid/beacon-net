@@ -100,6 +100,7 @@ def main() -> None:
         ) as live:
             while True:
                 time.sleep(args.interval)
+                monitor.set_trusted_processes(load_whitelist())
                 scanned = db.record_scan(monitor.scan())
                 live.update(build_dashboard(scanned))
     except KeyboardInterrupt:

@@ -652,10 +652,10 @@ async function loadHistory(suspiciousOnly = false, btn = null) {
     const level = (r.roast_level || 'RAW').toUpperCase();
     return `
       <tr data-roast="${level}">
-        <td class="bn-idx-cell"><strong>${escapeHtml(r.process_name || 'Unknown')}</strong></td>
-        <td data-label="REMOTE TARGET" class="bn-cell-target">${escapeHtml(r.remote_host || r.remote_ip || '')}:${r.remote_port || ''}</td>
+        <td class="bn-idx-cell"><strong>${escapeHtml(r.process || r.process_name || 'Unknown')}</strong></td>
+        <td data-label="REMOTE TARGET" class="bn-cell-target">${escapeHtml(r.hostname || r.remote_host || r.remote_ip || '')}:${r.remote_port || ''}</td>
         <td><span class="bn-roast-badge val-${level.toLowerCase()}">${level}</span></td>
-        <td data-label="OBSERVATIONS">${r.observation_count || 1}</td>
+        <td data-label="OBSERVATIONS">${r.hit_count || r.observation_count || 1}</td>
         <td data-label="LAST SEEN" style="color:var(--text-secondary);">${escapeHtml(r.last_seen || '—')}</td>
       </tr>
     `;

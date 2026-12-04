@@ -12,10 +12,16 @@ class NetworkMonitor:
     DNS_LOOKUP_TIMEOUT = 3.0
 
     def __init__(self, trusted_processes: set[str], max_dns_workers: int = 4):
-        self.trusted_processes = {name.lower() for name in trusted_processes}
+        self.set_trusted_processes(trusted_processes)
         self._dns_cache: dict[str, str] = {}
         self._pending_lookups: set[str] = set()
         self._executor = ThreadPoolExecutor(max_workers=max_dns_workers)
+
+    def set_trusted_processes(self, trusted_processes: set[str]) -> None:
+        """Replace the trusted process names used by subsequent scans."""
+        self.trusted_processes = {
+            name.strip().lower() for name in trusted_processes if name.strip()
+        }
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
@@ -54,7 +60,14 @@ class NetworkMonitor:
     def is_non_public_ip(ip: str) -> bool:
         try:
             addr = ipaddress.ip_address(ip)
-            return addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_unspecified
+            return (
+                addr.is_private
+                or addr.is_loopback
+                or addr.is_link_local
+                or addr.is_unspecified
+                or addr.is_multicast
+                or addr.is_reserved
+            )
         except ValueError:
             return True
 
@@ -71,10 +84,16 @@ class NetworkMonitor:
         """Scans active external connections and groups duplicate sockets per target."""
         grouped: dict[tuple, dict] = {}
 
-        for conn in psutil.net_connections(kind="inet"):
+        try:
+            connections = psutil.net_connections(kind="inet")
+        except (psutil.AccessDenied, PermissionError):
+            connections = []
+
+        for conn in connections:
             # Skip closed lingering sockets (usually owned by PID 0) and listening ports
             if not conn.raddr or conn.status == "TIME_WAIT":
                 continue
+            status = conn.status or "UNKNOWN"
 
             if self.is_non_public_ip(conn.raddr.ip):
                 continue
@@ -93,7 +112,7 @@ class NetworkMonitor:
             hostname = self.get_hostname(remote_ip)
 
             # Prevent table flooding from multi-socket apps like browsers
-            key = (pid, proc_name, remote_ip, remote_port, conn.status)
+            key = (pid, proc_name, remote_ip, remote_port, status)
             if key in grouped:
                 grouped[key]["count"] += 1
             else:
@@ -103,8 +122,8 @@ class NetworkMonitor:
                     "remote_ip": remote_ip,
                     "hostname": hostname,
                     "remote_port": remote_port,
-                    "status": conn.status,
-                    "roast": self.get_roast_level(proc_name, remote_port, conn.status),
+                    "status": status,
+                    "roast": self.get_roast_level(proc_name, remote_port, status),
                     "count": 1,
                 }
 

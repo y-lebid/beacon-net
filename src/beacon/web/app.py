@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
 import secrets
-import sqlite3
 import time
 import webbrowser
 from collections import deque
@@ -12,7 +10,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import psutil
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,6 +17,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from beacon import __version__
+from beacon.database import ConnectionHistoryDB
+from beacon.monitor import NetworkMonitor
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -28,8 +27,6 @@ STATIC_DIR = BASE_DIR / "static"
 BEACON_DIR = Path.home() / ".beacon"
 WHITELIST_PATH = BEACON_DIR / "whitelist.json"
 HISTORY_DB_PATH = BEACON_DIR / "history.db"
-
-STANDARD_PORTS = {80, 443, 53}
 
 
 class ProcessAction(BaseModel):
@@ -57,128 +54,20 @@ def _save_whitelist(trusted: set[str]) -> None:
     tmp_path.replace(WHITELIST_PATH)
 
 
-def _is_public_ip(ip: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip)
-        return not (
-            addr.is_private
-            or addr.is_loopback
-            or addr.is_link_local
-            or addr.is_multicast
-            or addr.is_reserved
-        )
-    except ValueError:
-        return False
-
-
-def _classify_roast(trusted: bool, port: int, status: str) -> str:
-    if status != "ESTABLISHED":
-        return "RAW"
-    if not trusted:
-        return "BURNT"
-    if port not in STANDARD_PORTS:
-        return "CRISPY"
-    return "SIZZLING"
-
-
-def _scan_sockets_sync(seen_targets: set[str]) -> dict[str, Any]:
-    trusted_set = _load_whitelist()
-    pid_name_cache: dict[int, str] = {}
-    grouped: dict[tuple[int, str, str, int, str], dict[str, Any]] = {}
-
-    try:
-        conns = psutil.net_connections(kind="inet")
-    except (psutil.AccessDenied, PermissionError):
-        conns = []
-
-    for conn in conns:
-        if not conn.raddr:
-            continue
-        remote_ip, remote_port = conn.raddr.ip, conn.raddr.port
-        if not _is_public_ip(remote_ip):
-            continue
-
-        pid = conn.pid or 0
-        if pid not in pid_name_cache:
-            if pid == 0:
-                pid_name_cache[pid] = "System / Unknown"
-            else:
-                try:
-                    pid_name_cache[pid] = psutil.Process(pid).name()
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    pid_name_cache[pid] = f"Restricted (PID {pid})"
-
-        proc_name = pid_name_cache[pid]
-        status = conn.status or "UNKNOWN"
-        is_trusted = pid > 0 and proc_name.lower() in trusted_set
-        roast = _classify_roast(is_trusted, remote_port, status)
-
-        key = (pid, proc_name, remote_ip, remote_port, status)
-        target_id = f"{proc_name}:{remote_ip}:{remote_port}"
-        is_new = target_id not in seen_targets
-        seen_targets.add(target_id)
-
-        if key not in grouped:
-            grouped[key] = {
-                "pid": pid,
-                "process": proc_name,
-                "remote_ip": remote_ip,
-                "remote_port": remote_port,
-                "status": status,
-                "roast": roast,
-                "trusted": is_trusted,
-                "sockets": 1,
-                "is_new": is_new,
-            }
-        else:
-            grouped[key]["sockets"] += 1
-
-    priority = {"BURNT": 0, "CRISPY": 1, "SIZZLING": 2, "RAW": 3}
-    rows = sorted(
-        grouped.values(),
-        key=lambda r: (
-            0 if r["is_new"] else 1,
-            priority.get(r["roast"], 9),
-            -r["sockets"],
-            r["process"].lower(),
-        ),
-    )
-
-    counts = {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0}
-    proc_totals: dict[str, int] = {}
-    new_count = 0
-
-    for r in rows:
-        cnt = r["sockets"]
-        counts[r["roast"]] += cnt
-        proc_totals[r["process"]] = proc_totals.get(r["process"], 0) + cnt
-        if r["is_new"]:
-            new_count += 1
-
-    total_sockets = sum(counts.values())
-    top_processes = sorted(proc_totals.items(), key=lambda x: x[1], reverse=True)[:3]
-
-    return {
-        "timestamp": time.time(),
-        "total_sockets": total_sockets,
-        "counts": counts,
-        "new_targets": new_count,
-        "top_processes": [{"name": name, "count": cnt} for name, cnt in top_processes],
-        "connections": rows,
-    }
-
-
 class TelemetryBroadcaster:
     def __init__(self, interval: float = 1.0) -> None:
         self.interval = max(0.5, interval)
         self.clients: set[WebSocket] = set()
-        self.seen_targets: set[str] = set()
         self.history_series: deque[int] = deque(maxlen=30)
         self.latest_snapshot: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
+        self.monitor: NetworkMonitor | None = None
+        self.history_db: ConnectionHistoryDB | None = None
 
     async def start(self) -> None:
         if self._task is None or self._task.done():
+            self.history_db = ConnectionHistoryDB(HISTORY_DB_PATH)
+            self.monitor = NetworkMonitor(_load_whitelist())
             self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -188,10 +77,63 @@ class TelemetryBroadcaster:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        if self.monitor:
+            self.monitor.shutdown()
+            self.monitor = None
+        if self.history_db:
+            self.history_db.close()
+            self.history_db = None
+
+    async def _scan(self) -> dict[str, Any]:
+        monitor = self.monitor
+        history_db = self.history_db
+        if monitor is None or history_db is None:
+            raise RuntimeError("Telemetry broadcaster has not started")
+
+        monitor.set_trusted_processes(_load_whitelist())
+        scanned = await asyncio.to_thread(monitor.scan)
+        connections = history_db.record_scan(scanned)
+
+        rows = [
+            {
+                **connection,
+                "trusted": connection["pid"] > 0
+                and connection["process"].lower() in monitor.trusted_processes,
+                "sockets": connection["count"],
+            }
+            for connection in connections
+        ]
+        priority = {"BURNT": 0, "CRISPY": 1, "SIZZLING": 2, "RAW": 3}
+        rows.sort(
+            key=lambda row: (
+                0 if row["is_new"] else 1,
+                priority.get(row["roast"], 9),
+                -row["sockets"],
+                row["process"].lower(),
+            )
+        )
+
+        counts = {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0}
+        process_totals: dict[str, int] = {}
+        for row in rows:
+            counts[row["roast"]] += row["sockets"]
+            process_totals[row["process"]] = process_totals.get(row["process"], 0) + row["sockets"]
+        top_processes = sorted(process_totals.items(), key=lambda item: item[1], reverse=True)[:3]
+
+        return {
+            "timestamp": time.time(),
+            "total_sockets": sum(counts.values()),
+            "counts": counts,
+            "new_targets": sum(1 for row in rows if row["is_new"]),
+            "top_processes": [
+                {"name": name, "count": count} for name, count in top_processes
+            ],
+            "connections": rows,
+        }
 
     async def _loop(self) -> None:
         while True:
-            snapshot = await asyncio.to_thread(_scan_sockets_sync, self.seen_targets)
+            snapshot = await self._scan()
             self.history_series.append(snapshot["total_sockets"])
             snapshot["series"] = list(self.history_series)
             self.latest_snapshot = snapshot
@@ -208,28 +150,6 @@ class TelemetryBroadcaster:
                     self.clients.discard(ws)
 
             await asyncio.sleep(self.interval)
-
-
-def _read_sqlite_history(suspicious_only: bool = False, limit: int = 100) -> list[dict[str, Any]]:
-    if not HISTORY_DB_PATH.exists():
-        return []
-    try:
-        conn = sqlite3.connect(f"file:{HISTORY_DB_PATH}?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
-        cur = conn.cursor()
-        if suspicious_only:
-            cur.execute(
-                "SELECT * FROM connections WHERE roast_level IN ('BURNT', 'CRISPY') "
-                "ORDER BY last_seen DESC LIMIT ?",
-                (limit,),
-            )
-        else:
-            cur.execute("SELECT * FROM connections ORDER BY last_seen DESC LIMIT ?", (limit,))
-        rows = [dict(r) for r in cur.fetchall()]
-        conn.close()
-        return rows
-    except Exception:
-        return []
 
 
 def create_app(session_token: str | None = None, interval: float = 1.0) -> FastAPI:
@@ -327,7 +247,12 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
     ) -> dict[str, Any]:
         verify_token(x_beacon_token)
         safe_limit = max(1, min(limit, 500))
-        records = await asyncio.to_thread(_read_sqlite_history, suspicious, safe_limit)
+        history_db = broadcaster.history_db
+        records = (
+            history_db.get_recent_history(limit=safe_limit, only_suspicious=suspicious)
+            if history_db is not None
+            else []
+        )
         return {"path": str(HISTORY_DB_PATH), "records": records}
 
     return app
