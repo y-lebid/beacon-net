@@ -16,52 +16,44 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from beacon import __version__
-from beacon.database import ConnectionHistoryDB
-from beacon.monitor import NetworkMonitor
+from beacon.config import WHITELIST_PATH, add_trusted_process, load_whitelist, remove_trusted_process
+from beacon.database import DB_PATH, ConnectionHistoryDB
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 LOGGER = logging.getLogger(__name__)
 
-BEACON_DIR = Path.home() / ".beacon"
-WHITELIST_PATH = BEACON_DIR / "whitelist.json"
-HISTORY_DB_PATH = BEACON_DIR / "history.db"
+HISTORY_DB_PATH = DB_PATH
 
 
 class ProcessAction(BaseModel):
-    process: str
+    process: str = Field(max_length=255)
 
 
 def _load_whitelist() -> set[str]:
-    if not WHITELIST_PATH.exists():
-        return set()
+    return load_whitelist(WHITELIST_PATH)
+
+
+def _get_provider(hostname: str) -> str | None:
     try:
-        data = json.loads(WHITELIST_PATH.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return {str(x).lower() for x in data}
-        if isinstance(data, dict) and "trusted" in data:
-            return {str(x).lower() for x in data["trusted"]}
+        from beacon.monitor import NetworkMonitor
     except Exception:
-        pass
-    return set()
-
-
-def _save_whitelist(trusted: set[str]) -> None:
-    BEACON_DIR.mkdir(parents=True, exist_ok=True)
-    tmp_path = WHITELIST_PATH.with_suffix(".tmp")
-    tmp_path.write_text(json.dumps(sorted(trusted), indent=2), encoding="utf-8")
-    tmp_path.replace(WHITELIST_PATH)
+        return None
+    return NetworkMonitor.get_provider(hostname)
 
 
 class TelemetryBroadcaster:
+    MAX_CLIENTS = 32
+
     def __init__(self, interval: float = 1.0) -> None:
         self.interval = max(0.5, interval)
         self.clients: set[WebSocket] = set()
@@ -70,11 +62,26 @@ class TelemetryBroadcaster:
         self._task: asyncio.Task[None] | None = None
         self.monitor: NetworkMonitor | None = None
         self.history_db: ConnectionHistoryDB | None = None
+        self.monitor_error: str | None = None
 
     async def start(self) -> None:
         if self._task is None or self._task.done():
-            self.history_db = ConnectionHistoryDB(HISTORY_DB_PATH)
-            self.monitor = NetworkMonitor(_load_whitelist())
+            try:
+                self.history_db = ConnectionHistoryDB(HISTORY_DB_PATH)
+            except Exception:
+                LOGGER.exception("Could not initialize connection history database")
+                self.history_db = None
+
+            try:
+                from beacon.monitor import NetworkMonitor
+
+                self.monitor = NetworkMonitor(_load_whitelist())
+                self.monitor_error = None
+            except Exception as exc:
+                LOGGER.exception("Could not initialize network monitor")
+                self.monitor = None
+                self.monitor_error = self._error_message(exc)
+
             self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -91,15 +98,56 @@ class TelemetryBroadcaster:
             self.history_db.close()
             self.history_db = None
 
+    @staticmethod
+    def _error_message(error: Exception) -> str:
+        return f"{type(error).__name__}: {error}"[:240]
+
+    @staticmethod
+    def _empty_snapshot(error: str) -> dict[str, Any]:
+        return {
+            "timestamp": time.time(),
+            "total_sockets": 0,
+            "counts": {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0},
+            "new_targets": 0,
+            "top_processes": [],
+            "connections": [],
+            "scanner_error": error,
+        }
+
     async def _scan(self) -> dict[str, Any]:
         monitor = self.monitor
-        history_db = self.history_db
-        if monitor is None or history_db is None:
-            raise RuntimeError("Telemetry broadcaster has not started")
+        if monitor is None:
+            return self._empty_snapshot(self.monitor_error or "Network monitor is unavailable.")
 
-        monitor.set_trusted_processes(_load_whitelist())
-        scanned = await asyncio.to_thread(monitor.scan)
-        connections = history_db.record_scan(scanned)
+        try:
+            monitor.set_trusted_processes(_load_whitelist())
+            scanned = await asyncio.to_thread(monitor.scan)
+        except Exception as exc:
+            error_message = self._error_message(exc)
+            if error_message != self.monitor_error:
+                LOGGER.exception("Network monitor scan failed")
+            self.monitor_error = error_message
+            return self._empty_snapshot(self.monitor_error)
+
+        self.monitor_error = None
+        history_db = self.history_db
+        if history_db is not None:
+            try:
+                connections = history_db.record_scan(scanned)
+            except Exception:
+                LOGGER.exception("Could not write connection history")
+                try:
+                    history_db.close()
+                except Exception:
+                    LOGGER.exception("Could not close failed history database")
+                self.history_db = None
+                connections = scanned
+        else:
+            connections = scanned
+
+        for connection in connections:
+            connection.setdefault("is_new", False)
+            connection.setdefault("first_seen", None)
 
         rows = [
             {
@@ -136,11 +184,19 @@ class TelemetryBroadcaster:
                 {"name": name, "count": count} for name, count in top_processes
             ],
             "connections": rows,
+            "scanner_error": None,
         }
 
     async def _loop(self) -> None:
         while True:
-            snapshot = await self._scan()
+            try:
+                snapshot = await self._scan()
+            except Exception as exc:
+                error_message = self._error_message(exc)
+                if error_message != self.monitor_error:
+                    LOGGER.exception("Unexpected Beacon telemetry failure")
+                self.monitor_error = error_message
+                snapshot = self._empty_snapshot(self.monitor_error)
             self.history_series.append(snapshot["total_sockets"])
             snapshot["series"] = list(self.history_series)
             self.latest_snapshot = snapshot
@@ -179,6 +235,7 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
         redoc_url=None,
         lifespan=lifespan,
     )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.session_token = session_token or secrets.token_urlsafe(32)
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -446,6 +503,10 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
             status_code=500,
         )
 
+    @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
+    async def chrome_devtools_probe() -> Response:
+        return Response(status_code=204)
+
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(
@@ -464,6 +525,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
         await websocket.accept()
         if not token or not secrets.compare_digest(token, app.state.session_token):
             await websocket.close(code=4401, reason="Unauthorized")
+            return
+        if len(broadcaster.clients) >= broadcaster.MAX_CLIENTS:
+            await websocket.close(code=1013, reason="Connection limit reached")
             return
 
         broadcaster.clients.add(websocket)
@@ -486,10 +550,8 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
         name = body.process.strip()
         if not name or name.startswith("Restricted") or name == "System / Unknown":
             raise HTTPException(status_code=400, detail="Cannot trust unknown or restricted PID")
-        trusted = _load_whitelist()
-        trusted.add(name.lower())
-        _save_whitelist(trusted)
-        return {"ok": True, "trusted": sorted(trusted)}
+        trusted = add_trusted_process(name, WHITELIST_PATH)
+        return {"ok": True, "trusted": trusted}
 
     @app.post("/api/untrust")
     async def untrust_process(
@@ -497,10 +559,8 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
         x_beacon_token: str | None = Header(default=None),
     ) -> dict[str, Any]:
         verify_token(x_beacon_token)
-        trusted = _load_whitelist()
-        trusted.discard(body.process.strip().lower())
-        _save_whitelist(trusted)
-        return {"ok": True, "trusted": sorted(trusted)}
+        trusted = remove_trusted_process(body.process, WHITELIST_PATH)
+        return {"ok": True, "trusted": trusted}
 
     @app.get("/api/whitelist")
     async def get_whitelist(x_beacon_token: str | None = Header(default=None)) -> dict[str, Any]:
@@ -522,7 +582,7 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
             else []
         )
         records = [
-            {**record, "provider": NetworkMonitor.get_provider(record["hostname"])}
+            {**record, "provider": _get_provider(record["hostname"])}
             for record in records
         ]
         return {"path": str(HISTORY_DB_PATH), "records": records}

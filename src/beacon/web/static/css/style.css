@@ -743,6 +743,8 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   gap: 24px;
 }
 
+.bn-empty-mascot[hidden] { display: none; }
+
 .bn-mascot-img {
   width: 112px;
   height: 112px;
@@ -784,6 +786,42 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before { background-color: var(--risk-si
   font-size: 14px;
   color: var(--text-secondary);
 }
+
+.bn-empty-mascot.is-filter-empty {
+  padding: 18px 16px;
+  border-top: 1px solid var(--border-line);
+}
+
+.bn-empty-mascot.is-filter-empty .bn-empty-copy {
+  width: 100%;
+  max-width: none;
+  text-align: center;
+}
+
+.bn-empty-mascot.is-filter-empty .bn-empty-badge {
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.bn-empty-clear {
+  margin-top: 10px;
+  padding: 7px 12px;
+  border: 1px solid var(--risk-crispy);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--risk-crispy);
+  font: 700 10px var(--font-mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.bn-empty-clear:hover {
+  background: rgba(210, 153, 34, 0.12);
+  color: var(--text-primary);
+}
+
+.bn-empty-clear[hidden] { display: none; }
 
 @media (min-width: 1920px) {
   .bn-main { max-width: 1840px; }

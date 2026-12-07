@@ -55,12 +55,7 @@ class NetworkMonitor:
             # Run libc's potentially unbounded resolver in a child process. This
             # keeps executor threads bounded and lets shutdown finish promptly.
             result = subprocess.run(
-                [
-                    sys.executable,
-                    "-c",
-                    "import json, socket, sys; print(json.dumps(socket.gethostbyaddr(sys.argv[1])[0]))",
-                    ip,
-                ],
+                self._dns_helper_command(ip),
                 check=True,
                 capture_output=True,
                 text=True,
@@ -78,6 +73,17 @@ class NetworkMonitor:
             oldest_ip = next(iter(self._dns_cache))
             self._dns_cache.pop(oldest_ip, None)
             self._dns_cache_expiry.pop(oldest_ip, None)
+
+    @staticmethod
+    def _dns_helper_command(ip: str) -> list[str]:
+        if getattr(sys, "frozen", False):
+            return [sys.executable, "--beacon-internal-resolve-ip", ip]
+        return [
+            sys.executable,
+            "-c",
+            "import json, socket, sys; print(json.dumps(socket.gethostbyaddr(sys.argv[1])[0]))",
+            ip,
+        ]
 
     def get_hostname(self, ip: str) -> str:
         if ip in self._dns_cache:
@@ -103,15 +109,7 @@ class NetworkMonitor:
     @staticmethod
     def is_non_public_ip(ip: str) -> bool:
         try:
-            addr = ipaddress.ip_address(ip)
-            return (
-                addr.is_private
-                or addr.is_loopback
-                or addr.is_link_local
-                or addr.is_unspecified
-                or addr.is_multicast
-                or addr.is_reserved
-            )
+            return not ipaddress.ip_address(ip).is_global
         except ValueError:
             return True
 

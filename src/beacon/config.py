@@ -60,3 +60,12 @@ def add_trusted_process(process_name: str, path: Path = WHITELIST_PATH) -> list[
     sorted_list = sorted(current)
     _save_whitelist(sorted_list, path)
     return sorted_list
+
+
+def remove_trusted_process(process_name: str, path: Path = WHITELIST_PATH) -> list[str]:
+    """Removes a normalized process name from the persistent whitelist."""
+    current = load_whitelist(path)
+    current.discard(process_name.strip().lower())
+    sorted_list = sorted(current)
+    _save_whitelist(sorted_list, path)
+    return sorted_list

@@ -11,7 +11,9 @@
 
 Beacon is a local network monitor that shows which processes connect to public internet hosts. Version `2.0.0rc1` is the first release candidate for Beacon 2.0. It includes a live terminal view, a local web dashboard, background reverse DNS, and SQLite connection history.
 
-> This is pre-release software. Use the source installation below to try `2.0.0rc1`. The regular `pip install beacon-net` command installs the latest stable package, if one is published.
+> This is pre-release software. Use the source installation below or the GitHub pre-release binaries to try `2.0.0rc1`. The terminal-only PyPI package will be published by the project maintainer after the CLI release is finalized. Until then, `pip install beacon-net` installs the latest version already available on PyPI, if any.
+
+The planned PyPI distribution will contain the terminal CLI only. The web dashboard remains available from a source checkout with the `[web]` extra and in the standalone GitHub release binaries.
 
 ### Documentation
 
@@ -47,6 +49,16 @@ The animated preview uses illustrative data:
 Reverse DNS depends on the local network resolver and remote PTR records. Provider labels are best-effort hostname matches, not verified ownership or safety ratings. WHOIS/RDAP opens an external lookup only when selected.
 
 ## Install
+
+### PyPI package
+
+After the terminal CLI package is published, install it with:
+
+```bash
+python -m pip install beacon-net
+```
+
+Until then, this command will not install the `2.0.0rc1` pre-release.
 
 ### Prebuilt release binaries
 
@@ -141,6 +153,8 @@ python -m pip install -e ".[dev,web]"
 ```
 
 The PDF guides are generated from the Markdown sources with `python scripts/build_user_guides.py` (requires Chrome, Chromium, or Edge).
+
+For release maintainers only: `python scripts/build_cli_dist.py` prepares the terminal-only PyPI artifacts under `dist/pypi-cli/`. Users do not need to build these files; install the published package with pip after release.
 
 Run the automated checks locally with `pytest -v`. GitHub Actions runs the suite on Python 3.10–3.14 and performs Bandit and `pip-audit` scans. Release builds are produced from version tags for Windows and Linux x64/ARM64.
 

@@ -1,4 +1,8 @@
 import argparse
+import json
+import math
+import socket
+import sys
 import time
 from rich.console import Console
 from rich.live import Live
@@ -19,6 +23,16 @@ def _positive_int(value: str) -> int:
         raise argparse.ArgumentTypeError("must be a positive integer") from exc
     if parsed <= 0:
         raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
+def _positive_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive finite number") from exc
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a positive finite number")
     return parsed
 
 
@@ -44,7 +58,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "-i", "--interval",
-        type=float,
+        type=_positive_float,
         default=1.0,
         help="Refresh interval in seconds (default: 1.0)",
     )
@@ -89,14 +103,30 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == "--beacon-internal-resolve-ip":
+        try:
+            hostname = socket.gethostbyaddr(sys.argv[2])[0]
+        except OSError:
+            hostname = ""
+        print(json.dumps(hostname))
+        return
+
     args = parse_args()
 
     if args.web:
         try:
             from beacon.web.app import run_web_dashboard
-        except ImportError as exc:
-            raise SystemExit('Install the web extra with `pip install "beacon-net[web]"`.') from exc
-        run_web_dashboard(interval=args.interval, port=args.port)
+            run_web_dashboard(interval=args.interval, port=args.port)
+        except ModuleNotFoundError as exc:
+            web_modules = {
+                "beacon.web", "beacon.web.app", "fastapi", "starlette", "uvicorn", "jinja2"
+            }
+            if exc.name not in web_modules:
+                raise
+            raise SystemExit(
+                "The web dashboard is not included in the PyPI CLI package. "
+                'Install Beacon from source with `pip install -e ".[web]"` or use a release binary.'
+            ) from exc
         return
 
     if args.trust:
@@ -104,14 +134,14 @@ def main() -> None:
         console.print(f"[green]✓ Added [bold]{args.trust}[/bold] to whitelist ({len(updated)} total).[/]")
         return
 
-    whitelist = load_whitelist()
-
     if args.whitelist:
+        whitelist = load_whitelist()
         console.print(f"[cyan]Whitelist file:[/] {WHITELIST_PATH}")
         for proc in sorted(whitelist):
             console.print(f"  • {proc}")
         return
 
+    whitelist = load_whitelist()
     db = ConnectionHistoryDB()
 
     if args.history:

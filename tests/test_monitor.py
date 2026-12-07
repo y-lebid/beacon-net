@@ -1,8 +1,18 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 import subprocess
+import sys
 
 from beacon.monitor import NetworkMonitor
+
+
+def test_frozen_dns_helper_command_uses_executable_mode(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "beacon.exe")
+
+    assert NetworkMonitor._dns_helper_command("1.1.1.1") == [
+        "beacon.exe", "--beacon-internal-resolve-ip", "1.1.1.1"
+    ]
 
 
 def test_is_non_public_ip():
@@ -13,6 +23,8 @@ def test_is_non_public_ip():
     assert NetworkMonitor.is_non_public_ip("::1") is True
     assert NetworkMonitor.is_non_public_ip("fe80::1") is True
     assert NetworkMonitor.is_non_public_ip("0.0.0.0") is True
+    assert NetworkMonitor.is_non_public_ip("100.64.0.1") is True
+    assert NetworkMonitor.is_non_public_ip("2001:db8::1") is True
     assert NetworkMonitor.is_non_public_ip("invalid-ip") is True
     assert NetworkMonitor.is_non_public_ip("140.82.112.26") is False
 

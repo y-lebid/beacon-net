@@ -4,6 +4,7 @@ let leavingPage = false;
 let isPaused = false;
 let activeFilter = 'ALL';
 let latestConnections = [];
+let latestScannerError = '';
 let latestCounts = { BURNT: 0, CRISPY: 0, SIZZLING: 0, RAW: 0 };
 let lastFocusedConnectionRow = null;
 
@@ -72,12 +73,21 @@ function setRoastFilter(filterName, btn) {
   renderFilteredTable();
 }
 
+function clearLiveFilters() {
+  const input = document.getElementById('search-input');
+  if (input) input.value = '';
+  lastSecretCmd = '';
+  setRoastFilter('ALL', document.querySelector('#filter-group .bn-filter-btn'));
+  input?.focus();
+}
+
 function escapeHtml(str) {
   return String(str)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }
 
 function showClientStatus(code, title, message, detail = '') {
@@ -303,9 +313,13 @@ function animateNumber(elId, targetValue) {
 function renderSnapshot(data) {
   if (isPaused && !STATUS_BETA) return;
   latestConnections = data.connections || [];
+  latestScannerError = typeof data.scanner_error === 'string' ? data.scanner_error : '';
   const counts = data.counts || { BURNT: 0, CRISPY: 0, SIZZLING: 0, RAW: 0 };
   const total = data.total_sockets || 0;
   const safeTotal = Math.max(total, 1);
+
+  if (latestScannerError) setStreamState('offline', 'MONITOR ERROR');
+  else if (!isPaused) setStreamState('live', 'STREAM LIVE');
 
   const riskBar = document.getElementById('risk-bar');
   const headerMascot = document.getElementById('header-mascot-btn');
@@ -376,8 +390,8 @@ function buildTableRowHtml(row, idx) {
   let actionHtml = '<span style="color: var(--text-muted);">SYSTEM</span>';
   if (canTrust) {
     actionHtml = row.trusted
-      ? `<button class="bn-action-btn untrust" onclick="sendTrustAction('/api/untrust', '${escapeHtml(row.process)}')">UNTRUST</button>`
-      : `<button class="bn-action-btn trust" onclick="sendTrustAction('/api/trust', '${escapeHtml(row.process)}')">+ TRUST</button>`;
+      ? `<button class="bn-action-btn untrust" data-trust-endpoint="/api/untrust" data-process="${escapeHtml(row.process)}">UNTRUST</button>`
+      : `<button class="bn-action-btn trust" data-trust-endpoint="/api/trust" data-process="${escapeHtml(row.process)}">+ TRUST</button>`;
   }
 
   return `
@@ -392,6 +406,13 @@ function buildTableRowHtml(row, idx) {
   `;
 }
 
+function loadEmptyStateMascot() {
+  const mascot = document.getElementById('beacon-mascot');
+  if (mascot && !mascot.hasAttribute('src') && mascot.dataset.src) {
+    mascot.src = mascot.dataset.src;
+  }
+}
+
 function renderFilteredTable() {
   const tbody = document.getElementById('sockets-tbody');
   const emptyWrap = document.getElementById('empty-state-wrap');
@@ -403,22 +424,65 @@ function renderFilteredTable() {
       return false;
     }
     if (!query) return true;
+    const process = String(row.process || '').toLowerCase();
+    const remoteIp = String(row.remote_ip || '').toLowerCase();
+    const hostname = String(row.hostname || '').toLowerCase();
+    const provider = String(row.provider || '').toLowerCase();
+    const remotePort = String(row.remote_port ?? '').toLowerCase();
+    const remoteTarget = `${hostname || remoteIp}:${remotePort} ${remoteIp}:${remotePort}`;
+    const compactQuery = query.replace(/[\s:]+/g, '');
+    const compactTarget = remoteTarget.replace(/[\s:]+/g, '');
     return (
-      row.process.toLowerCase().includes(query) ||
-      row.remote_ip.toLowerCase().includes(query) ||
-      (row.hostname || '').toLowerCase().includes(query) ||
-      (row.provider || '').toLowerCase().includes(query) ||
-      String(row.remote_port).includes(query) ||
-      String(row.pid).includes(query)
+      process.includes(query) ||
+      remoteTarget.includes(query) ||
+      compactTarget.includes(compactQuery) ||
+      remoteIp.includes(query) ||
+      hostname.includes(query) ||
+      provider.includes(query) ||
+      remotePort.includes(query) ||
+      String(row.pid ?? '').includes(query)
     );
   });
 
   if (filtered.length === 0) {
     tbody.innerHTML = '';
-    if (emptyWrap) emptyWrap.style.display = 'flex';
+    if (emptyWrap) {
+      const badge = document.getElementById('mascot-badge');
+      const title = document.getElementById('mascot-title');
+      const description = document.getElementById('mascot-desc');
+      const scannerFailed = Boolean(latestScannerError);
+      const noConnections = latestConnections.length === 0 && !scannerFailed;
+      const noMatches = !noConnections && !scannerFailed;
+
+      if (badge) {
+        badge.textContent = scannerFailed ? 'SCAN ERROR' : noConnections ? 'RADAR CLEAR' : 'NO MATCHES';
+      }
+      if (title) {
+        title.textContent = scannerFailed
+          ? 'Network monitor unavailable'
+          : noConnections
+            ? 'No public outbound connections detected'
+            : 'No connections match these filters';
+      }
+      if (description) {
+        description.textContent = scannerFailed
+          ? latestScannerError
+          : noConnections
+            ? 'When a process opens an outbound network socket, it will appear in the table above.'
+            : 'Try another search term or select a different roast filter.';
+      }
+
+      const mascot = document.getElementById('beacon-mascot');
+      if (mascot) mascot.hidden = !noConnections && !scannerFailed;
+      if (noConnections || scannerFailed) loadEmptyStateMascot();
+      emptyWrap.classList.toggle('is-filter-empty', noMatches);
+      const clearButton = document.getElementById('clear-live-filters');
+      if (clearButton) clearButton.hidden = !noMatches;
+      emptyWrap.hidden = false;
+    }
     return;
   }
-  if (emptyWrap) emptyWrap.style.display = 'none';
+  if (emptyWrap) emptyWrap.hidden = true;
 
   const existing = new Map();
   tbody.querySelectorAll('tr[data-key]').forEach((tr) => existing.set(tr.dataset.key, tr));
@@ -792,13 +856,19 @@ async function loadHistory(suspiciousOnly = false, btn = null) {
   }
 
   tbody.innerHTML = data.records.map((r) => {
-    const level = (r.roast_level || 'RAW').toUpperCase();
+    const requestedLevel = String(r.roast_level || 'RAW').toUpperCase();
+    const level = ['BURNT', 'CRISPY', 'SIZZLING', 'RAW'].includes(requestedLevel)
+      ? requestedLevel
+      : 'RAW';
+    const observations = Number.isFinite(Number(r.hit_count || r.observation_count))
+      ? Math.max(0, Number(r.hit_count || r.observation_count))
+      : 1;
     return `
       <tr data-roast="${level}">
         <td class="bn-idx-cell"><strong>${escapeHtml(r.process || r.process_name || 'Unknown')}</strong></td>
         <td data-label="REMOTE TARGET" class="bn-cell-target">${formatRemoteTarget(r.hostname || r.remote_host, r.provider, r.remote_ip, r.remote_port)}</td>
         <td><span class="bn-roast-badge val-${level.toLowerCase()}">${level}</span></td>
-        <td data-label="OBSERVATIONS">${r.hit_count || r.observation_count || 1}</td>
+        <td data-label="OBSERVATIONS">${observations}</td>
         <td data-label="LAST SEEN" style="color:var(--text-secondary);">${escapeHtml(r.last_seen || '—')}</td>
       </tr>
     `;
@@ -823,7 +893,7 @@ async function loadWhitelist() {
     <tr data-roast="SIZZLING">
       <td class="bn-idx-cell"><strong>${escapeHtml(proc)}</strong></td>
       <td style="text-align:right;">
-        <button class="bn-action-btn untrust" onclick="sendTrustAction('/api/untrust', '${escapeHtml(proc)}')">REMOVE</button>
+        <button class="bn-action-btn untrust" data-trust-endpoint="/api/untrust" data-process="${escapeHtml(proc)}">REMOVE</button>
       </td>
     </tr>
   `).join('');
@@ -894,6 +964,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const socketsTable = document.getElementById('sockets-tbody');
   socketsTable?.addEventListener('click', (event) => {
+    const trustButton = event.target.closest('button[data-trust-endpoint][data-process]');
+    if (trustButton) {
+      sendTrustAction(trustButton.dataset.trustEndpoint, trustButton.dataset.process);
+      return;
+    }
     if (event.target.closest('button, a')) return;
     const row = event.target.closest('tr[data-detail-key]');
     if (row) openConnectionDetails(row.dataset.detailKey, row);
@@ -904,6 +979,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!row) return;
     event.preventDefault();
     openConnectionDetails(row.dataset.detailKey, row);
+  });
+  document.getElementById('whitelist-tbody')?.addEventListener('click', (event) => {
+    const trustButton = event.target.closest('button[data-trust-endpoint][data-process]');
+    if (trustButton) {
+      sendTrustAction(trustButton.dataset.trustEndpoint, trustButton.dataset.process);
+    }
   });
   document.getElementById('connection-detail-close')?.addEventListener('click', closeConnectionDetails);
   document.getElementById('connection-detail-scrim')?.addEventListener('click', closeConnectionDetails);

@@ -6,6 +6,7 @@
   <meta name="beacon-token" content="{{ session_token }}">
   <meta name="beacon-status-beta" content="{{ 'true' if status_beta_enabled else 'false' }}">
   <title>Beacon — Outbound Network Telemetry</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/favicon.svg') }}?v={{ version }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -24,7 +25,7 @@
         aria-label="Beacon Mascot"
         onclick="pokeMascot(event)"
       >
-        <img src="{{ url_for('static', path='img/mascot.png') }}" alt="Byte Mascot">
+        <img src="{{ url_for('static', path='img/mascot-avatar.png') }}?v={{ version }}-avatar" alt="Byte Mascot">
       </button>
       <div class="bn-brand-text">
         <span class="bn-logo" id="bn-logo" onclick="pokeLogo()">BEACON</span>
@@ -177,8 +178,15 @@
 
       <section class="bn-toolbar">
         <div class="bn-search">
-          <span class="bn-search-prompt">&gt;_</span>
-          <input type="text" id="search-input" placeholder="Filter by process, IP, port, PID (or type ?)... " oninput="handleSearchInput()">
+          <span class="bn-search-prompt" aria-hidden="true">&gt;_</span>
+          <input
+            type="text"
+            id="search-input"
+            aria-label="Search the live table by process, IP, port, or PID"
+            title="Filters the live table as you type. You can combine this with the roast buttons."
+            placeholder="Search live table: process, IP, port, or PID..."
+            oninput="handleSearchInput()"
+          >
         </div>
 
         <div class="bn-filters" id="filter-group">
@@ -208,10 +216,10 @@
           <tbody id="sockets-tbody"></tbody>
         </table>
 
-        <div class="bn-empty-mascot" id="empty-state-wrap">
+        <div class="bn-empty-mascot" id="empty-state-wrap" hidden>
           <img
             id="beacon-mascot"
-            src="{{ url_for('static', path='img/mascot.png') }}"
+            data-src="{{ url_for('static', path='img/mascot.png') }}?v={{ version }}-optimized"
             alt="Beacon Mascot"
             class="bn-mascot-img"
             onclick="pokeMascot()"
@@ -220,6 +228,7 @@
             <span class="bn-empty-badge" id="mascot-badge">RADAR CLEAR</span>
             <h3 id="mascot-title">No public outbound connections detected</h3>
             <p id="mascot-desc">When a process opens an outbound network socket, it will appear in the table above.</p>
+            <button type="button" class="bn-empty-clear" id="clear-live-filters" onclick="clearLiveFilters()" hidden>CLEAR FILTERS</button>
           </div>
         </div>
       </section>
@@ -273,7 +282,7 @@
   </main>
 
   <aside class="bn-mascot-toast" id="mascot-toast" aria-live="polite">
-    <img src="{{ url_for('static', path='img/mascot.png') }}" alt="Byte" class="bn-toast-avatar">
+    <img src="{{ url_for('static', path='img/mascot-avatar.png') }}?v={{ version }}-avatar" alt="Byte" class="bn-toast-avatar">
     <div class="bn-toast-body">
       <div class="bn-toast-head">
         <span class="bn-toast-badge" id="toast-badge">BYTE // TERMINAL</span>
