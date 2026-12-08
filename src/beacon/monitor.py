@@ -34,8 +34,14 @@ class NetworkMonitor:
         ),
     }
 
-    def __init__(self, trusted_processes: set[str], max_dns_workers: int = 4):
-        self.set_trusted_processes(trusted_processes)
+    def __init__(
+        self,
+        trusted_processes: set[str] | None = None,
+        max_dns_workers: int = 4,
+        resolve_dns: bool = True,
+    ):
+        self.set_trusted_processes(trusted_processes or set())
+        self.resolve_dns = resolve_dns
         self._dns_cache: dict[str, str] = {}
         self._dns_cache_expiry: dict[str, float] = {}
         self._pending_lookups: set[str] = set()
@@ -86,6 +92,8 @@ class NetworkMonitor:
         ]
 
     def get_hostname(self, ip: str) -> str:
+        if not self.resolve_dns:
+            return ip
         if ip in self._dns_cache:
             expiry = self._dns_cache_expiry.get(ip)
             if expiry is None or expiry > time.monotonic():
@@ -122,8 +130,14 @@ class NetworkMonitor:
             return "CRISPY"
         return "SIZZLING"
 
-    def scan(self) -> list[dict]:
+    def scan(
+        self,
+        whitelist: set[str] | None = None,
+        limit: int | None = None,
+    ) -> list[dict]:
         """Scans active external connections and groups duplicate sockets per target."""
+        if whitelist is not None:
+            self.set_trusted_processes(whitelist)
         grouped: dict[tuple, dict] = {}
         process_cache: dict[int, tuple[str, str]] = {}
 
@@ -190,4 +204,7 @@ class NetworkMonitor:
         results = list(grouped.values())
         for result in results:
             result["local_ports"].sort()
-        return sorted(results, key=lambda x: (x["process"].lower(), x["hostname"]))
+        ordered = sorted(results, key=lambda x: (x["process"].lower(), x["hostname"]))
+        if limit is not None and limit > 0:
+            return ordered[:limit]
+        return ordered

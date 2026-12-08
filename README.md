@@ -1,169 +1,190 @@
-# Beacon
+<p align="left">
+  <img src="assets/beacon-net-social-preview-v2.1.0.jpeg" alt="Beacon — Outbound Network Telemetry" width="100%">
+</p>
+
+# 🥓 Beacon
+
+**See which processes are making outbound connections.**
+
+A live radar for outbound network activity in your terminal. At a glance, see which process is connecting, where it is going, which port it uses, and how the connection is classified.
 
 [![CI](https://github.com/y-lebid/beacon-net/actions/workflows/ci.yml/badge.svg)](https://github.com/y-lebid/beacon-net/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/y-lebid/beacon-net?label=Release)](https://github.com/y-lebid/beacon-net/releases)
-[![License](https://img.shields.io/github/license/y-lebid/beacon-net?label=License&color=7CC4B0)](./LICENSE)
-[![Stars](https://img.shields.io/github/stars/y-lebid/beacon-net?style=flat&logo=github&label=Stars)](https://github.com/y-lebid/beacon-net/stargazers)
-[![Report Bug](https://img.shields.io/badge/Report-a%20bug-2ea44f?logo=github)](https://github.com/y-lebid/beacon-net/issues/new)
-[![Monobank](https://img.shields.io/badge/Monobank-Donate%20🐈‍⬛-000000?style=flat&labelColor=1D2026&color=FA5255)](https://send.monobank.ua/jar/9pR25PQ1MV)
+[![Release](https://img.shields.io/github/v/release/y-lebid/beacon-net?label=Release&color=50fa7b)](https://github.com/y-lebid/beacon-net/releases)
+[![PyPI](https://img.shields.io/pypi/v/beacon-net?label=PyPI&color=8be9fd)](https://pypi.org/project/beacon-net/)
+[![License](https://img.shields.io/github/license/y-lebid/beacon-net?label=License&color=bd93f9)](./LICENSE)
+[![Stars](https://img.shields.io/github/stars/y-lebid/beacon-net?style=flat&logo=github&label=Stars&color=ffb86c)](https://github.com/y-lebid/beacon-net/stargazers)
 
 **English** · [Українська](README.uk.md)
 
-Beacon is a local network monitor that shows which processes connect to public internet hosts. Version `2.0.0` includes a live terminal view, a local web dashboard, background reverse DNS, and SQLite connection history.
+<!-- TODO: Add a short TUI GIF showing tab switching and row selection.
+<p align="left"><img src="assets/tui-live.gif" alt="Beacon TUI" width="100%"></p>
+-->
 
-The PyPI distribution (`beacon-net`) contains the terminal CLI only. The web dashboard is available from a source checkout with the `[web]` extra and in the standalone GitHub release binaries.
+---
 
-### Documentation
+![Features](https://img.shields.io/badge/-FEATURES-ff5555?style=for-the-badge)
 
-- [English user guide (PDF)](docs/beacon-v2.0.0rc1-en.pdf)
-- [Український посібник (PDF)](docs/beacon-v2.0.0rc1-uk.pdf)
-- [English guide source](docs/beacon-v2.0.0rc1-en.md) · [українське джерело](docs/beacon-v2.0.0rc1-uk.md)
-- [Roast-level rules](docs/roast-levels.md)
+- 🔴 **Live radar.** View the process, PID, remote host, port, and socket state together.
+- 🟣 **Socket grouping.** Repeated sockets from the same process to the same target appear as one row with a count.
+- 🔵 **Background reverse DNS.** Non-blocking PTR lookups use a cache and best-effort provider identification.
+- 🟢 **SQLite history.** Observations stay local; targets first seen by Beacon are marked `NEW`.
+- 🟡 **Trust list.** Press `T` to trust a process or remove it from the list.
 
-## Dashboard
+---
 
-![Beacon 2.0 web dashboard with live connection telemetry, roast levels, and process details](assets/web-dashboard.png)
+![Roast levels](https://img.shields.io/badge/-ROAST_LEVELS-ffb86c?style=for-the-badge)
 
-*Live Beacon dashboard. Remote endpoint values in this screenshot have been blurred.*
+| Level | Condition | Meaning |
+| :--- | :--- | :--- |
+| 🔴 `BURNT` | Untrusted process, `ESTABLISHED` | An active external connection outside the trust list |
+| 🟡 `CRISPY` | Trusted process, non-standard port, `ESTABLISHED` | A trusted process using an unusual port |
+| 🟢 `SIZZLING` | Trusted process, port `80` / `443` / `53`, `ESTABLISHED` | Typical web or DNS activity |
+| ⚪ `RAW` | Socket state is not `ESTABLISHED` | A transient, pending, or lingering socket state |
 
-The terminal dashboard is also available:
+Full classification rules: [docs/roast-levels.md](docs/roast-levels.md)
 
-![Beacon terminal dashboard showing grouped outbound targets and roast levels](assets/preview.png)
+> [!WARNING]
+> Roast levels are **heuristics, not malware verdicts**. `BURNT` only means an untrusted process has an active connection; it does not mean that the process is malicious. Check the executable path in the socket inspector before taking action.
+>
+> Beacon is not an antivirus and does not block connections.
 
-## Features
+---
 
-- Monitor public IPv4 and IPv6 connections by process, remote target, port, and socket state.
-- Group duplicate sockets and refresh the terminal or web dashboard once per second by default.
-- Inspect a connection in the web dashboard for its executable path, local port, and first history observation; copy an IP or open an external WHOIS/RDAP lookup.
-- Resolve reverse DNS in the background with a bounded cache. Recognize Google, Cloudflare, Discord, and Microsoft hostnames when DNS provides a matching PTR name.
-- Classify connections as `RAW`, `SIZZLING`, `CRISPY`, or `BURNT` based on socket state, process trust, and destination port ([classification details](docs/roast-levels.md)).
-- Save connection history in a local SQLite database and filter new or suspicious targets.
-- Manage the process whitelist in the dashboard or CLI.
-
-Reverse DNS depends on the local network resolver and remote PTR records. Provider labels are best-effort hostname matches, not verified ownership or safety ratings. WHOIS/RDAP opens an external lookup only when selected.
-
-## Architecture
+![Architecture](https://img.shields.io/badge/-ARCHITECTURE-f1fa8c?style=for-the-badge)
 
 ```mermaid
-flowchart LR
-  OS["OS Sockets (psutil)"] --> MON["NetworkMonitor"]
-  WL["whitelist.json"] --> MON
-  MON -->|"Public IPv4 / IPv6 + Roast Level"| DB["history.db (SQLite)"]
-  MON -->|"Background PTR"| DNS["Reverse DNS Cache"]
+flowchart TB
+  SOCK["OS sockets · psutil"] --> MON["Monitor<br/>filter · group · classify"]
+  TRUST["Trust list"] --> MON
+  MON --> DNS["Background PTR lookup"]
   DNS --> MON
-  MON -->|"Rich Live UI"| CLI["Terminal CLI (beacon)"]
-  MON -->|"WebSocket /ws + REST /api"| WEB["FastAPI 127.0.0.1:8765"]
-  WEB -->|"Session Token Auth"| UI["Web Dashboard (Browser)"]
+  MON --> DB["SQLite history"]
+  MON --> TUI["Terminal TUI"]
+  MON --> API["Local web API"]
+  DB --> API
+  API --> WEB["Browser dashboard"]
+  WEB -. on demand .-> EXT["WHOIS / RDAP"]
+
+  classDef core fill:#1c2333,stroke:#58a6ff,color:#e6edf3
+  classDef store fill:#11141d,stroke:#50fa7b,color:#e6edf3
+  classDef ui fill:#11141d,stroke:#8be9fd,color:#e6edf3
+  classDef ext fill:#1f1212,stroke:#ff5555,color:#e6edf3
+  class MON core
+  class DB,TRUST store
+  class TUI,WEB ui
+  class EXT ext
 ```
 
-## Install
+- **Monitor.** Reads public network sockets, groups repeated targets, and assigns roast levels.
+- **Local data.** The trust list and SQLite history stay on the device.
+- **Interfaces.** The TUI shows live activity; the web dashboard adds history and details. WHOIS/RDAP opens only when requested.
 
-### PyPI package
+---
 
-Install the terminal CLI package with:
+![Install](https://img.shields.io/badge/-INSTALL-50fa7b?style=for-the-badge)
+
+Python **3.10 or newer** is required for PyPI and source installs.
+
+**PyPI (CLI/TUI):**
 
 ```bash
-pip install beacon-net
+python -m pip install beacon-net
 ```
 
-### Prebuilt release binaries
+<details>
+<summary><b>🟢 Prebuilt binaries (CLI and web dashboard)</b></summary>
 
-When release assets are published, download the matching binary and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases). Available build targets are Windows x64/ARM64 and Linux x64/ARM64. Run `beacon.bat` on Windows or extract the Linux archive and run `./beacon`.
-
-Verify a downloaded file against `SHA256SUMS.txt`:
+Download a build for your platform and `SHA256SUMS.txt` from [Releases](https://github.com/y-lebid/beacon-net/releases), then verify the checksum.
 
 ```bash
+# Linux
 sha256sum -c SHA256SUMS.txt
 ```
 
-On Windows, calculate the executable hash with PowerShell and compare it to its entry in the checksum file:
-
 ```powershell
+# Windows PowerShell: compare this value with the entry in SHA256SUMS.txt
 Get-FileHash .\beacon-windows-x64.exe -Algorithm SHA256
 ```
 
-### Install from source (with web dashboard)
+</details>
 
-Python 3.10 or newer is required.
+<details>
+<summary><b>🔵 Source install with the web dashboard</b></summary>
 
 ```bash
 git clone https://github.com/y-lebid/beacon-net.git
 cd beacon-net
-git checkout v2.0.0
 python -m venv .venv
-```
 
-Activate the environment, then install the web dependencies:
-
-```bash
 # Linux / macOS
 source .venv/bin/activate
-
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-
 python -m pip install -e ".[web]"
 ```
 
-## Run Beacon
-
-Start the terminal monitor:
-
-```bash
-beacon
+```powershell
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+python -m pip install -e ".[web]"
 ```
 
-Start the local web dashboard at `http://127.0.0.1:8765`:
+</details>
+
+---
+
+![Run](https://img.shields.io/badge/-RUN-8be9fd?style=for-the-badge)
 
 ```bash
-beacon --web
+beacon                  # start the interactive monitor
+beacon --interval 2     # scan every 2 seconds
+beacon --top 50         # limit rows per scan
+beacon --no-dns          # disable reverse DNS
+beacon --history        # print SQLite history and exit
+beacon --clear-history  # clear history and exit
+beacon --version        # show the version
 ```
 
-Change the refresh interval or web port:
+<details>
+<summary><b>⌨️ TUI keyboard shortcuts</b></summary>
+
+| Key | Action |
+| :--- | :--- |
+| `↑` / `↓` | Select a row |
+| `Enter` | Open or close the socket inspector |
+| `T` | Trust or untrust a process |
+| `F` | Cycle the roast filter |
+| `/` | Search by process, IP, or hostname |
+| `Tab` or `1` / `2` / `3` | Switch between Live, History, and Whitelist |
+| `Space` | Pause or resume scanning |
+| `Esc` | Close the inspector, exit search, or clear the search query |
+| `Q` | Quit |
+
+</details>
+
+**Web dashboard** (after a source install with `[web]`):
 
 ```bash
-beacon --interval 2
-beacon --web --port 9000
+python -c "from beacon.web.app import run_web_dashboard; run_web_dashboard()"
 ```
 
-Other CLI commands:
+---
 
-```bash
-beacon --version
-beacon --whitelist
-beacon --trust ExampleApp.exe
-beacon --history --limit 100
-beacon --history --suspicious
-```
+![Privacy](https://img.shields.io/badge/-PRIVACY-bd93f9?style=for-the-badge)
 
-`--suspicious` shows `BURNT` and `CRISPY` history records. `--limit` must be a positive number and defaults to 30.
+- 🟪 The trust list and history are stored in `~/.beacon` (`%USERPROFILE%\.beacon` on Windows).
+- 🟪 The web server binds only to `127.0.0.1` and uses a per-session token.
+- 🟪 Reverse DNS runs in the background. An external WHOIS/RDAP lookup opens only when requested.
 
-The web server binds to `127.0.0.1` and is intended for local use. It uses a per-run session token for dashboard API and WebSocket access.
+---
 
-## Data and privacy
+![Docs](https://img.shields.io/badge/-DOCS-8b949e?style=for-the-badge)
 
-Beacon stores its whitelist and history database under `~/.beacon` (`%USERPROFILE%\.beacon` on Windows). On POSIX systems, Beacon uses owner-only directory and file permissions and checks for symlinks on protected paths. On Windows, access follows the current user's directory permissions and ACLs.
+- [Roast-level rules](docs/roast-levels.md)
+- [Release notes v2.1.0](docs/releases/v2.1.0.md)
+- [English user guide v2.0.0rc1](docs/beacon-v2.0.0rc1-en.md)
+- [Український посібник v2.0.0rc1](docs/beacon-v2.0.0rc1-uk.md)
+- [CHANGELOG.md](CHANGELOG.md)
 
-History stays in the local SQLite database unless you choose an external lookup. Observation counts accumulate socket counts across scans; they do not represent distinct TCP sessions. Beacon may need elevated permissions to inspect sockets owned by protected processes. Without access, a process can appear as restricted or unknown.
+---
 
-## Status screens beta
-
-The separate pause/error status screens are experimental and disabled by default. The normal dashboard remains the default experience. To preview the beta in PowerShell, set `BEACON_STATUS_BETA=1` before starting Beacon; see [beta instructions](beta/status-pages/README.md).
-
-## Development
-
-Install development and web dependencies:
-
-```bash
-python -m pip install -e ".[dev,web]"
-```
-
-The PDF guides are generated from the Markdown sources with `python scripts/build_user_guides.py` (requires Chrome, Chromium, or Edge).
-
-For release maintainers only: `python scripts/build_cli_dist.py` prepares the terminal-only PyPI artifacts under `dist/pypi-cli/`. Users do not need to build these files; install the published package with pip after release.
-
-Run the automated checks locally with `pytest -v`. GitHub Actions runs the suite on Python 3.10–3.14 and performs Bandit and `pip-audit` scans. Release builds are produced from version tags for Windows and Linux x64/ARM64.
-
-## Release status
-
-`2.0.0` is the stable release of Beacon 2.0. See [CHANGELOG.md](CHANGELOG.md) for the full list of changes. Feedback and bug reports are welcome.
+> [!TIP]
+> Found a bug or have an idea? [Open an issue](https://github.com/y-lebid/beacon-net/issues/new). You can support the project via [Monobank](https://send.monobank.ua/jar/9pR25PQ1MV) or by starring it on [GitHub](https://github.com/y-lebid/beacon-net/stargazers).

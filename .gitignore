@@ -5,9 +5,6 @@ venv/
 __pycache__/
 *.py[cod]
 .DS_Store
-503.html
-v2.1.0.md
-maintenance.html
 *.egg-info/
 build/
 dist/

@@ -1,5 +1,4 @@
 const SESSION_TOKEN = document.querySelector('meta[name="beacon-token"]')?.content || '';
-const STATUS_BETA = document.querySelector('meta[name="beacon-status-beta"]')?.content === 'true';
 let leavingPage = false;
 let isPaused = false;
 let activeFilter = 'ALL';
@@ -54,16 +53,8 @@ function setStreamState(state, label) {
 }
 
 function togglePause() {
-  if (STATUS_BETA) {
-    leavingPage = true;
-    window.location.assign('/status?mode=paused');
-    return;
-  }
-
-  isPaused = !isPaused;
-  setStreamState(isPaused ? 'paused' : 'live', isPaused ? 'STREAM PAUSED' : 'STREAM LIVE');
-  const label = document.getElementById('pause-label');
-  if (label) label.textContent = isPaused ? 'RESUME' : 'PAUSE';
+  leavingPage = true;
+  window.location.assign('/status?mode=paused');
 }
 
 function setRoastFilter(filterName, btn) {
@@ -125,12 +116,11 @@ async function apiFetch(url, options) {
   try {
     response = await fetch(url, options);
   } catch {
-    if (STATUS_BETA) showClientStatus(503, 'Beacon is unreachable', 'The local web server is not responding.');
+    showClientStatus(503, 'Beacon is unreachable', 'The local web server is not responding.');
     return null;
   }
 
   if (!response.ok) {
-    if (!STATUS_BETA) return response;
     let payload = {};
     try {
       payload = await response.json();
@@ -311,7 +301,7 @@ function animateNumber(elId, targetValue) {
 }
 
 function renderSnapshot(data) {
-  if (isPaused && !STATUS_BETA) return;
+  if (isPaused) return;
   latestConnections = data.connections || [];
   latestScannerError = typeof data.scanner_error === 'string' ? data.scanner_error : '';
   const counts = data.counts || { BURNT: 0, CRISPY: 0, SIZZLING: 0, RAW: 0 };
@@ -741,7 +731,12 @@ function pokeLogo() {
     if (!logo) return;
     const isBacon = logo.classList.toggle('is-bacon');
     logo.textContent = isBacon ? 'BACON' : 'BEACON';
-    if (ver) ver.textContent = isBacon ? 'OUTBOUND SIZZLE // v2.0' : 'OUTBOUND TELEMETRY // v2.0';
+    if (ver) {
+      const verSuffix = ver.textContent.split('//')[1]?.trim() || 'v2.1';
+      ver.textContent = isBacon
+        ? `OUTBOUND SIZZLE // ${verSuffix}`
+        : `OUTBOUND TELEMETRY // ${verSuffix}`;
+    }
     animateMascot('is-disco');
     showMascotToast(
       isBacon ? '*TSSSSH!*' : 'BACK TO RADAR',
@@ -915,7 +910,7 @@ function connectTelemetryStream() {
   const ws = new WebSocket(wsUrl);
 
   ws.onopen = () => {
-    if (STATUS_BETA) clearClientStatus();
+    clearClientStatus();
     if (!isPaused) setStreamState('live', 'STREAM LIVE');
   };
 
@@ -929,7 +924,7 @@ function connectTelemetryStream() {
 
   ws.onclose = (event) => {
     if (leavingPage || document.visibilityState === 'hidden') return;
-    if (event.code === 4401 && STATUS_BETA) {
+    if (event.code === 4401) {
       leavingPage = true;
       const query = new URLSearchParams({
         code: '401',
@@ -939,10 +934,8 @@ function connectTelemetryStream() {
       return;
     }
     setStreamState('offline', 'DISCONNECTED');
-    if (STATUS_BETA) {
-      const closeDetail = `WebSocket closed with code ${event.code}${event.reason ? `: ${event.reason}` : '.'}`;
-      showClientStatus(503, 'Telemetry stream interrupted', 'Beacon is not sending updates. The dashboard will try to reconnect.', closeDetail);
-    }
+    const closeDetail = `WebSocket closed with code ${event.code}${event.reason ? `: ${event.reason}` : '.'}`;
+    showClientStatus(503, 'Telemetry stream interrupted', 'Beacon is not sending updates. The dashboard will try to reconnect.', closeDetail);
     setTimeout(connectTelemetryStream, 2000);
   };
 }
