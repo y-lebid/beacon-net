@@ -7,6 +7,7 @@ __pycache__/
 .DS_Store
 503.html
 maintenance.html
+ui2_test.py
 *.egg-info/
 build/
 dist/

@@ -1,16 +1,38 @@
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
-from rich import box
+from __future__ import annotations
 
+from dataclasses import dataclass
+from rich import box
+from rich.console import Console, Group
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from beacon import __version__
 from beacon.monitor import NetworkMonitor
 
+ROAST_ORDER = ("ALL", "BURNT", "CRISPY", "SIZZLING", "RAW")
+
 ROAST_BADGES = {
-    "BURNT": "[bold red]🔥 BURNT (Unknown)[/]",
-    "CRISPY": "[yellow]🍳 CRISPY (Custom Port)[/]",
-    "SIZZLING": "[green]🥓 SIZZLING (Active)[/]",
-    "RAW": "[dim]🥩 RAW (Idle)[/]",
+    "BURNT": "[bold red]● BURNT[/]",
+    "CRISPY": "[yellow]● CRISPY[/]",
+    "SIZZLING": "[green]● SIZZLING[/]",
+    "RAW": "[dim]○ RAW[/]",
 }
+
+NON_TRUSTABLE_PROCESSES = {"system / unknown", ""}
+
+
+@dataclass
+class TuiState:
+    view: str = "live"          # "live" | "history" | "whitelist"
+    selected_idx: int = 0
+    roast_filter: str = "ALL"
+    search_query: str = ""
+    search_active: bool = False
+    inspect_open: bool = False
+    paused: bool = False
+    flash_message: str = ""
+    flash_expires_at: float = 0.0
 
 
 def build_dashboard(connections: list[dict]) -> Panel:

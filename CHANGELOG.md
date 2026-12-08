@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — 2.1.0
+
+### Added
+- Cross-platform non-blocking terminal `KeyReader` (`msvcrt` on Windows, `termios`/`select` on POSIX) for instant keyboard handling (#1).
+- Interactive Rich TUI views (`Live Radar`, `History DB`, `Whitelist`), roast-level filtering, live search, and inline `Socket Inspector` panel (#1).
+
 ## 2.0.0 — Stable Release
 
 Beacon 2.0.0 finalizes the v2 release with both the terminal CLI and local web dashboard:
