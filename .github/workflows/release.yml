@@ -63,7 +63,7 @@ jobs:
           Copy-Item "scripts/beacon.bat" "release_assets/beacon.bat"
           Copy-Item README.md, README.uk.md, CHANGELOG.md, LICENSE "release_assets/"
           New-Item -ItemType Directory -Force -Path "release_assets/docs"
-          Copy-Item docs/*.pdf, docs/roast-levels.md "release_assets/docs/"
+          Copy-Item "docs/*" "release_assets/docs/" -Recurse -Force
 
       - name: Package Linux tar.gz archive
         if: ${{ matrix.archive }}
@@ -73,8 +73,8 @@ jobs:
           chmod +x pkg_tmp/beacon
           cp README.md README.uk.md CHANGELOG.md LICENSE pkg_tmp/
           mkdir -p pkg_tmp/docs
-          cp docs/*.pdf docs/roast-levels.md pkg_tmp/docs/
-          tar -czvf "release_assets/${{ matrix.artifact_name }}" -C pkg_tmp .
+          cp -r docs/* pkg_tmp/docs/
+          tar -czvf "release_assets/${{ matrix.artifact_name }}" -C pkg_tmp ..
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
