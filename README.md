@@ -30,10 +30,6 @@ The terminal dashboard is also available:
 
 ![Beacon terminal dashboard showing grouped outbound targets and roast levels](assets/preview.png)
 
-The animated preview uses illustrative data:
-
-![Illustrative Beacon dashboard demo](assets/demo.gif)
-
 ## Features
 
 - Monitor public IPv4 and IPv6 connections by process, remote target, port, and socket state.
