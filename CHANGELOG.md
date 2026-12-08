@@ -2,6 +2,8 @@
 
 ## Unreleased — 2.1.0
 
+See the [v2.1.0 release notes](docs/releases/v2.1.0.md) for the TUI details, design decisions, and upgrade guidance.
+
 ### Added
 - Cross-platform non-blocking terminal `KeyReader` (`msvcrt` on Windows, `termios`/`select` on POSIX) for instant keyboard handling (#1).
 - Interactive Rich TUI views (`Live Radar`, `History DB`, `Whitelist`), roast-level filtering, live search, and inline `Socket Inspector` panel (#1).
