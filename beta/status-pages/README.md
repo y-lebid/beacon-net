@@ -1,12 +1,26 @@
-# Beacon status pages beta
+# 🧪 Beacon status pages (experimental)
 
-The standalone pause and error screens are experimental and disabled by default. The normal dashboard keeps its in-page pause behavior and does not redirect API or stream errors to the status screens.
+Standalone pause and error pages are an opt-in preview. They are disabled by default; the normal dashboard keeps its in-page pause behavior and does not redirect API or stream errors to these pages.
 
-To preview the beta from PowerShell, enable it for the server process before starting Beacon:
+## Preview
 
-```powershell
-$env:BEACON_STATUS_BETA = "1"
-beacon --web
+Install Beacon from a source checkout with the `[web]` extra:
+
+```bash
+python -m pip install -e ".[web]"
 ```
 
-To return to the normal dashboard, stop the process and start Beacon without `BEACON_STATUS_BETA` set. The beta flag is read when the server starts.
+Start the web dashboard with the beta flag enabled for that process:
+
+```bash
+# Linux / macOS
+BEACON_STATUS_BETA=1 python -c "from beacon.web.app import run_web_dashboard; run_web_dashboard()"
+```
+
+```powershell
+# Windows PowerShell
+$env:BEACON_STATUS_BETA = "1"
+python -c "from beacon.web.app import run_web_dashboard; run_web_dashboard()"
+```
+
+The flag is read when the server starts. To return to the normal dashboard, stop the server and start it again without `BEACON_STATUS_BETA` set.

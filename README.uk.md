@@ -1,48 +1,61 @@
-![Beacon — Outbound Network Telemetry](assets/beacon-net-social-preview-v2.1.0.jpeg)
+<p align="left">
+  <img src="assets/beacon-net-social-preview-v2.1.0.jpeg" alt="Beacon — Outbound Network Telemetry" width="100%">
+</p>
 
-# Beacon
+# 🥓 Beacon
+
+**Бачиш, куди стукає кожен процес на твоєму комп’ютері.**
+
+Живий радар вихідних з’єднань для терміналу. Один погляд: який процес, куди, на якому порту і наскільки це варто уваги.
 
 [![CI](https://github.com/y-lebid/beacon-net/actions/workflows/ci.yml/badge.svg)](https://github.com/y-lebid/beacon-net/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/y-lebid/beacon-net?label=Release)](https://github.com/y-lebid/beacon-net/releases)
-[![PyPI](https://img.shields.io/pypi/v/beacon-net?label=PyPI)](https://pypi.org/project/beacon-net/)
-[![License](https://img.shields.io/github/license/y-lebid/beacon-net?label=License&color=7CC4B0)](./LICENSE)
-[![Stars](https://img.shields.io/github/stars/y-lebid/beacon-net?style=flat&logo=github&label=Stars)](https://github.com/y-lebid/beacon-net/stargazers)
-[![Report Bug](https://img.shields.io/badge/Report-a%20bug-2ea44f?logo=github)](https://github.com/y-lebid/beacon-net/issues/new)
-[![Monobank](https://img.shields.io/badge/Monobank-Donate%20🐈‍⬛-000000?style=flat&labelColor=1D2026&color=FA5255)](https://send.monobank.ua/jar/9pR25PQ1MV)
+[![Release](https://img.shields.io/github/v/release/y-lebid/beacon-net?label=Release&color=50fa7b)](https://github.com/y-lebid/beacon-net/releases)
+[![PyPI](https://img.shields.io/pypi/v/beacon-net?label=PyPI&color=8be9fd)](https://pypi.org/project/beacon-net/)
+[![License](https://img.shields.io/github/license/y-lebid/beacon-net?label=License&color=bd93f9)](./LICENSE)
+[![Stars](https://img.shields.io/github/stars/y-lebid/beacon-net?style=flat&logo=github&label=Stars&color=ffb86c)](https://github.com/y-lebid/beacon-net/stargazers)
 
-[English](README.md) · **Українська**
+**[English](README.md) · Українська**
 
-**Beacon** — локальний монітор вихідної мережевої активності. Він показує процеси, що підключаються до публічних вузлів IPv4 та IPv6, групує повторювані сокети, у фоновому режимі визначає зворотний DNS, класифікує з’єднання за рівнями `roast` і зберігає активність у локальній базі SQLite.
+<!-- TODO: GIF TUI, 1–2 секунди, з перемиканням вкладок і підсвіченим рядком.
+     Коли файл з’явиться, розкоментуй:
+<p align="left"><img src="assets/tui-live.gif" alt="Beacon TUI" width="100%"></p>
+-->
 
-> [!NOTE]
-> Пакет `beacon-net` на PyPI надає термінальний інтерфейс (CLI/TUI). Локальна вебпанель доступна при встановленні з вихідного коду з додатковою групою `[web]` або в бінарних збірках зі сторінки релізів.
+---
 
-## Можливості
+![Features](https://img.shields.io/badge/-FEATURES-ff5555?style=for-the-badge)
 
-- **Моніторинг у реальному часі:** назва процесу, PID, віддалений вузол, порт і стан сокета.
-- **Групування сокетів:** об’єднання повторюваних з’єднань того самого процесу з тією самою ціллю.
-- **Фоновий зворотний DNS:** неблокуючі PTR-запити з кешем і приблизним визначенням відомих провайдерів.
-- **Інтерактивний термінальний інтерфейс і вебпанель:** перегляд активних з’єднань, історії та списку довіри; деталі сокетів і керування довірою.
-- **Історія SQLite:** збереження спостережень і виявлення цілей, уперше побачених Beacon.
+- 🔴 **Живий радар.** Назва процесу, PID, віддалений вузол, порт і стан сокета в одному вікні.
+- 🟣 **Групування.** Повторювані сокети одного процесу з тією самою ціллю зводяться в один рядок з лічильником `x N`.
+- 🔵 **Фоновий зворотний DNS.** Неблокуючі PTR-запити з кешем і приблизним визначенням провайдера.
+- 🟢 **Історія SQLite.** Спостереження зберігаються локально. Цілі, які Beacon бачить уперше, позначаються тегом `NEW`.
+- 🟡 **Список довіри.** Натисни `T`, щоб додати процес до довірених або прибрати його.
 
-### Рівні класифікації (Roast Levels)
+---
+
+![Roast levels](https://img.shields.io/badge/-ROAST_LEVELS-ffb86c?style=for-the-badge)
 
 | Рівень | Умова | Значення |
 | :--- | :--- | :--- |
-| `RAW` | Стан сокета не `ESTABLISHED` | Тимчасовий, очікувальний або залишковий стан сокета |
-| `SIZZLING` | Довірений процес, порт `80` / `443` / `53`, `ESTABLISHED` | Типова веб- або DNS-активність |
-| `CRISPY` | Довірений процес, інший порт, `ESTABLISHED` | Довірений процес використовує нестандартний порт |
-| `BURNT` | Недовірений процес, `ESTABLISHED` | Активне зовнішнє з’єднання поза списком довіри |
+| 🔴 `BURNT` | Недовірений процес, `ESTABLISHED` | Активне зовнішнє з’єднання поза списком довіри |
+| 🟡 `CRISPY` | Довірений процес, нестандартний порт, `ESTABLISHED` | Довірений процес використовує незвичний порт |
+| 🟢 `SIZZLING` | Довірений процес, порт `80` / `443` / `53`, `ESTABLISHED` | Типова веб- або DNS-активність |
+| ⚪ `RAW` | Стан сокета не `ESTABLISHED` | Тимчасовий, очікувальний або залишковий стан |
 
-Правила класифікації докладніше описано в [docs/roast-levels.md](docs/roast-levels.md).
+Повні правила класифікації: [docs/roast-levels.md](docs/roast-levels.md)
 
-## Архітектура
+> [!WARNING]
+> Рівні roast — це **евристика, а не вердикт про шкідливість**. `BURNT` означає лише, що недовірений процес має активне з’єднання. Це не значить, що процес шкідливий. Перш ніж щось робити, перевір його сам: подивись шлях до виконуваного файлу в інспекторі.
+>
+> Beacon не є антивірусом і нічого не блокує.
 
-[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/y-lebid/beacon-net?utm_source=readme&utm_medium=badge)
+---
+
+![Architecture](https://img.shields.io/badge/-ARCHITECTURE-f1fa8c?style=for-the-badge)
 
 ```mermaid
 flowchart TB
-  SOCK["Сокети ОС · psutil"] --> MON["Мережевий монітор Beacon<br/>фільтрація · групування · класифікація"]
+  SOCK["Сокети ОС · psutil"] --> MON["Монітор<br/>фільтрація · групування · класифікація"]
   TRUST["Список довіри"] --> MON
   MON --> DNS["Фоновий PTR-запит"]
   DNS --> MON
@@ -52,25 +65,37 @@ flowchart TB
   DB --> API
   API --> WEB["Вебпанель у браузері"]
   WEB -. за запитом .-> EXT["WHOIS / RDAP"]
+
+  classDef core fill:#1c2333,stroke:#58a6ff,color:#e6edf3
+  classDef store fill:#11141d,stroke:#50fa7b,color:#e6edf3
+  classDef ui fill:#11141d,stroke:#8be9fd,color:#e6edf3
+  classDef ext fill:#1f1212,stroke:#ff5555,color:#e6edf3
+  class MON core
+  class DB,TRUST store
+  class TUI,WEB ui
+  class EXT ext
 ```
 
-- **Монітор:** збирає публічні мережеві сокети, групує повторювані цілі та визначає рівень `roast`.
-- **Локальні дані:** список довіри й історія SQLite залишаються на пристрої; для захищених шляхів застосовуються обмежені права доступу, де це підтримується.
-- **Інтерфейси:** термінальний TUI та додаткова локальна вебпанель показують поточні знімки й історію. Зовнішній WHOIS/RDAP відкривається лише за запитом користувача.
+- **Монітор.** Збирає публічні мережеві сокети, групує повторювані цілі та визначає рівень roast.
+- **Локальні дані.** Список довіри та історія SQLite лишаються на пристрої.
+- **Інтерфейси.** TUI показує поточний стан, вебпанель додає історію та деталі. WHOIS/RDAP відкривається лише за твоїм запитом.
 
-## Встановлення
+---
 
-Для встановлення пакета або з вихідного коду потрібен Python **3.10 або новішої версії**.
+![Install](https://img.shields.io/badge/-INSTALL-50fa7b?style=for-the-badge)
 
-### Пакет PyPI (CLI/TUI)
+Для PyPI і вихідного коду потрібен Python **3.10 або новіший**.
+
+**PyPI (CLI/TUI):**
 
 ```bash
 python -m pip install beacon-net
 ```
 
-### Готові бінарні збірки (CLI та вебпанель)
+<details>
+<summary><b>🟢 Готові бінарні збірки (CLI та вебпанель)</b></summary>
 
-Завантажте збірку для своєї платформи та `SHA256SUMS.txt` зі сторінки [GitHub Releases](https://github.com/y-lebid/beacon-net/releases). Перед запуском перевірте контрольну суму:
+Завантаж збірку для своєї платформи та `SHA256SUMS.txt` зі сторінки [Releases](https://github.com/y-lebid/beacon-net/releases), потім перевір контрольну суму.
 
 ```bash
 # Linux
@@ -78,21 +103,20 @@ sha256sum -c SHA256SUMS.txt
 ```
 
 ```powershell
-# Windows PowerShell: порівняйте результат із відповідним записом у SHA256SUMS.txt
+# Windows PowerShell: порівняй результат із записом у SHA256SUMS.txt
 Get-FileHash .\beacon-windows-x64.exe -Algorithm SHA256
 ```
 
-### Встановлення з вихідного коду (з вебпанеллю)
+</details>
+
+<details>
+<summary><b>🔵 Вихідний код з вебпанеллю</b></summary>
 
 ```bash
 git clone https://github.com/y-lebid/beacon-net.git
 cd beacon-net
 python -m venv .venv
-```
 
-Активуйте віртуальне середовище та встановіть додаткову групу `[web]`:
-
-```bash
 # Linux / macOS
 source .venv/bin/activate
 python -m pip install -e ".[web]"
@@ -104,41 +128,64 @@ python -m pip install -e ".[web]"
 python -m pip install -e ".[web]"
 ```
 
-## Запуск Beacon
+</details>
 
-Запустіть інтерактивний термінальний монітор:
+---
 
-```bash
-beacon
-```
-
-Поширені параметри:
+![Run](https://img.shields.io/badge/-RUN-8be9fd?style=for-the-badge)
 
 ```bash
-beacon --interval 2          # Сканувати кожні 2 секунди
-beacon --top 50              # Обмежити кількість рядків за скан
-beacon --no-dns              # Вимкнути зворотний DNS
-beacon --history             # Вивести історію SQLite і завершити роботу
-beacon --clear-history       # Очистити історію з’єднань і завершити роботу
-beacon --version             # Показати версію
+beacon                  # інтерактивний монітор
+beacon --interval 2     # скан кожні 2 секунди
+beacon --top 50         # обмежити кількість рядків за скан
+beacon --no-dns         # вимкнути зворотний DNS
+beacon --history        # вивести історію SQLite і завершити роботу
+beacon --clear-history  # очистити історію і завершити роботу
+beacon --version        # показати версію
 ```
 
-Після встановлення з вихідного коду з `[web]` запустіть локальну вебпанель:
+<details>
+<summary><b>⌨️ Гарячі клавіші TUI</b></summary>
+
+| Клавіша | Дія |
+| :--- | :--- |
+| `↑` / `↓` | Вибрати рядок |
+| `Enter` | Відкрити або закрити інспектор сокета |
+| `T` | Довірити процес або зняти довіру |
+| `F` | Перемкнути фільтр roast |
+| `/` | Пошук за процесом, IP або хостом |
+| `Tab` або `1` `2` `3` | Перемикання вкладок: Live, History, Whitelist |
+| `Space` | Пауза або продовження сканування |
+| `Esc` | Закрити інспектор, завершити пошук або очистити запит |
+| `Q` | Вийти |
+
+</details>
+
+**Вебпанель** (після встановлення з вихідного коду з `[web]`):
 
 ```bash
 python -c "from beacon.web.app import run_web_dashboard; run_web_dashboard()"
 ```
 
-## Дані та приватність
+---
 
-- Список довіри й база історії зберігаються у `~/.beacon` (`%USERPROFILE%\.beacon` у Windows).
-- Вебсервер прив’язаний до `127.0.0.1` і використовує токен для кожного сеансу.
-- Зворотний DNS працює у фоновому режимі. Зовнішній пошук WHOIS/RDAP відкривається лише за вибором користувача.
+![Privacy](https://img.shields.io/badge/-PRIVACY-bd93f9?style=for-the-badge)
 
-## Документація
+- 🟪 Список довіри та історія зберігаються в `~/.beacon` (`%USERPROFILE%\.beacon` у Windows).
+- 🟪 Вебсервер слухає лише `127.0.0.1` і використовує окремий токен для кожного сеансу.
+- 🟪 Зворотний DNS працює у фоні. Зовнішній пошук WHOIS/RDAP відкривається лише за твоїм вибором.
+
+---
+
+![Docs](https://img.shields.io/badge/-DOCS-8b949e?style=for-the-badge)
 
 - [Правила рівнів roast](docs/roast-levels.md)
-- [Посібник користувача v2.0.0rc1 (UK, Markdown)](docs/beacon-v2.0.0rc1-uk.md)
-- [User Guide v2.0.0rc1 (EN, Markdown)](docs/beacon-v2.0.0rc1-en.md)
 - [Нотатки релізу v2.1.0](docs/releases/v2.1.0.md)
+- [Посібник користувача v2.0.0rc1 (UK)](docs/beacon-v2.0.0rc1-uk.md)
+- [User Guide v2.0.0rc1 (EN)](docs/beacon-v2.0.0rc1-en.md)
 - [CHANGELOG.md](CHANGELOG.md)
+
+---
+
+> [!TIP]
+> Знайшов баг або маєш ідею? [Створи issue](https://github.com/y-lebid/beacon-net/issues/new). Підтримати проєкт можна через [Monobank](https://send.monobank.ua/jar/9pR25PQ1MV), а зірка на [GitHub](https://github.com/y-lebid/beacon-net/stargazers) теж допомагає.
