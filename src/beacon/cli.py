@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import socket
 import sys
 import time
 from dataclasses import asdict
@@ -32,6 +34,8 @@ DEFAULT_INTERVAL = 1.0
 MIN_INTERVAL = 0.2
 MAX_INTERVAL = 60.0
 DEFAULT_TOP = 100
+DEFAULT_HISTORY_LIMIT = 200
+DEFAULT_WEB_PORT = 8765
 
 
 def positive_float(value: str) -> float:
@@ -40,7 +44,7 @@ def positive_float(value: str) -> float:
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"invalid float value: {value!r}") from exc
 
-    if not (MIN_INTERVAL <= parsed <= MAX_INTERVAL):
+    if not math.isfinite(parsed) or not (MIN_INTERVAL <= parsed <= MAX_INTERVAL):
         raise argparse.ArgumentTypeError(
             f"interval must be between {MIN_INTERVAL} and {MAX_INTERVAL} seconds"
         )
@@ -56,6 +60,13 @@ def positive_int(value: str) -> int:
     if parsed < 1:
         raise argparse.ArgumentTypeError("value must be >= 1")
     return parsed
+
+
+def valid_port(value: str) -> int:
+    port = positive_int(value)
+    if not (1 <= port <= 65535):
+        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
+    return port
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -83,6 +94,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Print historical connection baseline from SQLite and exit",
     )
     parser.add_argument(
+        "--suspicious",
+        action="store_true",
+        help="Filter --history output to suspicious or untrusted entries",
+    )
+    parser.add_argument(
+        "--limit",
+        type=positive_int,
+        default=DEFAULT_HISTORY_LIMIT,
+        help=f"Maximum historical records to display with --history (default: {DEFAULT_HISTORY_LIMIT})",
+    )
+    parser.add_argument(
         "--clear-history",
         action="store_true",
         help="Clear stored SQLite connection history and exit",
@@ -97,6 +119,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
+    )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Launch the local web dashboard instead of the terminal TUI",
+    )
+    parser.add_argument(
+        "--port",
+        type=valid_port,
+        default=DEFAULT_WEB_PORT,
+        help=f"Port for the local web dashboard (default: {DEFAULT_WEB_PORT})",
+    )
+    parser.add_argument(
+        "--beacon-internal-resolve-ip",
+        dest="internal_resolve_ip",
+        default=None,
+        help=argparse.SUPPRESS,
     )
     return parser.parse_args(argv)
 
@@ -318,25 +357,28 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
 
     connections: list[dict] = monitor.scan(whitelist=whitelist, limit=args.top)
     db.record_connections(connections)
-    history_records: list[dict] = db.fetch_history(limit=200)
+    history_records: list[dict] = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
 
     last_scan_at = time.monotonic()
     last_sig: tuple | None = None
 
     try:
-        with KeyReader() as reader, Live(
-            build_dashboard(
-                connections,
-                state=state,
-                history_records=history_records,
-                trusted_processes=whitelist,
-                terminal_height=console.size.height,
-                interval=args.interval,
-            ),
-            console=console,
-            auto_refresh=False,
-            screen=True,
-        ) as live:
+        with (
+            KeyReader() as reader,
+            Live(
+                build_dashboard(
+                    connections,
+                    state=state,
+                    history_records=history_records,
+                    trusted_processes=whitelist,
+                    terminal_height=console.size.height,
+                    interval=args.interval,
+                ),
+                console=console,
+                auto_refresh=False,
+                screen=True,
+            ) as live,
+        ):
             last_sig = _render_signature(
                 state,
                 connections,
@@ -369,7 +411,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     if should_quit:
                         return 0
                     if reload_hist:
-                        history_records = db.fetch_history(limit=200)
+                        history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
                     if changed:
                         dirty = True
 
@@ -378,7 +420,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     connections = monitor.scan(whitelist=whitelist, limit=args.top)
                     db.record_connections(connections)
                     if state.view == "history":
-                        history_records = db.fetch_history(limit=200)
+                        history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
                     last_scan_at = now
                     dirty = True
 
@@ -417,6 +459,28 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+
+    if args.internal_resolve_ip:
+        try:
+            hostname = socket.gethostbyaddr(args.internal_resolve_ip)[0]
+        except Exception:
+            hostname = None
+        print(json.dumps(hostname))
+        return 0
+
+    if args.web:
+        try:
+            from beacon.web.app import run_web_dashboard
+        except ImportError as exc:
+            Console().print(
+                "[red]Web dashboard dependencies are not installed.[/] "
+                'Install with: [cyan]pip install "beacon-net[web]" websockets[/]'
+            )
+            raise SystemExit(1) from exc
+
+        run_web_dashboard(interval=args.interval, port=args.port)
+        return 0
+
     console = Console()
 
     if args.clear_history:
@@ -432,7 +496,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.history:
         db = ConnectionHistoryDB()
         try:
-            records = db.fetch_history(limit=200)
+            if hasattr(db, "get_recent_history"):
+                records = db.get_recent_history(
+                    limit=args.limit,
+                    only_suspicious=args.suspicious,
+                )
+            else:
+                records = db.fetch_history(limit=args.limit)
+                if args.suspicious:
+                    records = [
+                        r
+                        for r in records
+                        if r.get("roast_level") in ("BURNT", "CRISPY")
+                    ]
         finally:
             if hasattr(db, "close"):
                 db.close()
