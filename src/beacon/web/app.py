@@ -1,19 +1,26 @@
 from __future__ import annotations
 
 import asyncio
-from html import escape as html_escape
 import json
 import logging
-import os
 import secrets
 import time
 import webbrowser
 from collections import deque
 from contextlib import asynccontextmanager
+from html import escape as html_escape
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -24,7 +31,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from beacon import __version__
-from beacon.config import WHITELIST_PATH, add_trusted_process, load_whitelist, remove_trusted_process
+from beacon.config import (
+    WHITELIST_PATH,
+    add_trusted_process,
+    load_whitelist,
+    remove_trusted_process,
+)
 from beacon.database import DB_PATH, ConnectionHistoryDB
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -117,7 +129,9 @@ class TelemetryBroadcaster:
     async def _scan(self) -> dict[str, Any]:
         monitor = self.monitor
         if monitor is None:
-            return self._empty_snapshot(self.monitor_error or "Network monitor is unavailable.")
+            return self._empty_snapshot(
+                self.monitor_error or "Network monitor is unavailable."
+            )
 
         try:
             monitor.set_trusted_processes(_load_whitelist())
@@ -172,8 +186,12 @@ class TelemetryBroadcaster:
         process_totals: dict[str, int] = {}
         for row in rows:
             counts[row["roast"]] += row["sockets"]
-            process_totals[row["process"]] = process_totals.get(row["process"], 0) + row["sockets"]
-        top_processes = sorted(process_totals.items(), key=lambda item: item[1], reverse=True)[:3]
+            process_totals[row["process"]] = (
+                process_totals.get(row["process"], 0) + row["sockets"]
+            )
+        top_processes = sorted(
+            process_totals.items(), key=lambda item: item[1], reverse=True
+        )[:3]
 
         return {
             "timestamp": time.time(),
@@ -218,7 +236,6 @@ class TelemetryBroadcaster:
 def create_app(session_token: str | None = None, interval: float = 1.0) -> FastAPI:
     """Create and configure the local Beacon FastAPI application."""
     broadcaster = TelemetryBroadcaster(interval=interval)
-    status_beta_enabled = os.environ.get("BEACON_STATUS_BETA", "").strip() == "1"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -271,19 +288,52 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
     def error_copy(code: int) -> tuple[str, str]:
         messages = {
             400: ("Request rejected", "Check the submitted data and try again."),
-            401: ("Session required", "The session token is missing or invalid. Return to the dashboard and try again."),
-            403: ("Access denied", "This action is not available for the current request."),
-            404: ("Page not found", "The address is incorrect or this route does not exist."),
-            405: ("Action not supported", "This route does not accept that request method."),
-            408: ("Request timed out", "The local service could not finish the request in time."),
-            422: ("Could not validate data", "One or more fields have an invalid format."),
+            401: (
+                "Session required",
+                "The session token is missing or invalid. Return to the dashboard and try again.",
+            ),
+            403: (
+                "Access denied",
+                "This action is not available for the current request.",
+            ),
+            404: (
+                "Page not found",
+                "The address is incorrect or this route does not exist.",
+            ),
+            405: (
+                "Action not supported",
+                "This route does not accept that request method.",
+            ),
+            408: (
+                "Request timed out",
+                "The local service could not finish the request in time.",
+            ),
+            422: (
+                "Could not validate data",
+                "One or more fields have an invalid format.",
+            ),
             429: ("Too many requests", "Wait a moment, then try again."),
-            500: ("Beacon internal error", "The service encountered an unexpected error. Check the terminal using the incident ID."),
-            502: ("Service temporarily unavailable", "The local server received an invalid response."),
-            503: ("Beacon temporarily unavailable", "The service is paused or still starting up."),
+            500: (
+                "Beacon internal error",
+                "The service encountered an unexpected error. Check the terminal using the incident ID.",
+            ),
+            502: (
+                "Service temporarily unavailable",
+                "The local server received an invalid response.",
+            ),
+            503: (
+                "Beacon temporarily unavailable",
+                "The service is paused or still starting up.",
+            ),
             504: ("Service timed out", "The request took too long. Try again."),
         }
-        return messages.get(code, ("Something went wrong", "Check the code and cause below, then return to the dashboard."))
+        return messages.get(
+            code,
+            (
+                "Something went wrong",
+                "Check the code and cause below, then return to the dashboard.",
+            ),
+        )
 
     def emergency_status_response(
         *,
@@ -298,12 +348,12 @@ def create_app(session_token: str | None = None, interval: float = 1.0) -> FastA
         safe_title = html_escape(title)
         safe_message = html_escape(message)
         cause_row = (
-            f'<p><span>CAUSE</span><strong>{html_escape(detail[:280])}</strong></p>'
+            f"<p><span>CAUSE</span><strong>{html_escape(detail[:280])}</strong></p>"
             if detail
             else ""
         )
         incident_row = (
-            f'<p><span>INCIDENT ID</span><strong>{html_escape(reference)}</strong></p>'
+            f"<p><span>INCIDENT ID</span><strong>{html_escape(reference)}</strong></p>"
             if reference
             else ""
         )
@@ -349,7 +399,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
             status_code=code,
         )
 
-    async def handle_status_validation_error(request: Request, exc: RequestValidationError):
+    async def handle_status_validation_error(
+        request: Request, exc: RequestValidationError
+    ):
         title, message = error_copy(422)
         return safe_render_status(
             request,
@@ -383,7 +435,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
         openapi_url=None,
     )
     status_app.add_exception_handler(StarletteHTTPException, handle_status_http_error)
-    status_app.add_exception_handler(RequestValidationError, handle_status_validation_error)
+    status_app.add_exception_handler(
+        RequestValidationError, handle_status_validation_error
+    )
     status_app.add_exception_handler(Exception, handle_status_unexpected_error)
 
     @status_app.get("/", response_class=HTMLResponse)
@@ -418,26 +472,27 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
 
     @status_app.get("/{path:path}", response_class=HTMLResponse)
     async def status_not_found(path: str) -> HTMLResponse:
-        raise HTTPException(status_code=404, detail=f"Status route /{path} was not found")
+        raise HTTPException(
+            status_code=404, detail=f"Status route /{path} was not found"
+        )
 
-    if status_beta_enabled:
-        app.mount("/status", status_app, name="status")
+    app.mount("/status", status_app, name="status")
 
     def verify_token(x_beacon_token: str | None) -> None:
-        if not x_beacon_token or not secrets.compare_digest(x_beacon_token, app.state.session_token):
-            raise HTTPException(status_code=401, detail="Invalid or missing session token")
+        if not x_beacon_token or not secrets.compare_digest(
+            x_beacon_token, app.state.session_token
+        ):
+            raise HTTPException(
+                status_code=401, detail="Invalid or missing session token"
+            )
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(request: Request, exc: StarletteHTTPException):
         detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-        LOGGER.warning("HTTP %s %s: %s", exc.status_code, request.url.path, detail or exc.detail)
+        LOGGER.warning(
+            "HTTP %s %s: %s", exc.status_code, request.url.path, detail or exc.detail
+        )
         if request.url.path.startswith("/api/"):
-            return JSONResponse(
-                {"detail": exc.detail},
-                status_code=exc.status_code,
-                headers=exc.headers,
-            )
-        if not status_beta_enabled:
             return JSONResponse(
                 {"detail": exc.detail},
                 status_code=exc.status_code,
@@ -458,9 +513,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
     async def handle_validation_error(request: Request, exc: RequestValidationError):
         LOGGER.warning("HTTP 422 %s: request validation failed", request.url.path)
         if request.url.path.startswith("/api/"):
-            return JSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
-        if not status_beta_enabled:
-            return JSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
+            return JSONResponse(
+                {"detail": jsonable_encoder(exc.errors())}, status_code=422
+            )
         title, message = error_copy(422)
         return safe_render_status(
             request,
@@ -487,11 +542,6 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
                 {"detail": detail, "reference": reference},
                 status_code=500,
             )
-        if not status_beta_enabled:
-            return JSONResponse(
-                {"detail": "Internal Server Error", "reference": reference},
-                status_code=500,
-            )
         return safe_render_status(
             request,
             mode="error",
@@ -503,7 +553,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
             status_code=500,
         )
 
-    @app.get("/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False)
+    @app.get(
+        "/.well-known/appspecific/com.chrome.devtools.json", include_in_schema=False
+    )
     async def chrome_devtools_probe() -> Response:
         return Response(status_code=204)
 
@@ -515,13 +567,15 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
             context={
                 "version": __version__,
                 "session_token": app.state.session_token,
-                "status_beta_enabled": status_beta_enabled,
+                "status_beta_enabled": True,
             },
             headers={"Cache-Control": "no-store"},
         )
 
     @app.websocket("/ws")
-    async def websocket_endpoint(websocket: WebSocket, token: str = Query(default="")) -> None:
+    async def websocket_endpoint(
+        websocket: WebSocket, token: str = Query(default="")
+    ) -> None:
         await websocket.accept()
         if not token or not secrets.compare_digest(token, app.state.session_token):
             await websocket.close(code=4401, reason="Unauthorized")
@@ -549,7 +603,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
         verify_token(x_beacon_token)
         name = body.process.strip()
         if not name or name.startswith("Restricted") or name == "System / Unknown":
-            raise HTTPException(status_code=400, detail="Cannot trust unknown or restricted PID")
+            raise HTTPException(
+                status_code=400, detail="Cannot trust unknown or restricted PID"
+            )
         trusted = add_trusted_process(name, WHITELIST_PATH)
         return {"ok": True, "trusted": trusted}
 
@@ -563,7 +619,9 @@ main{{position:relative;z-index:1;width:min(100%,1140px);padding:36px}}.brand{{m
         return {"ok": True, "trusted": trusted}
 
     @app.get("/api/whitelist")
-    async def get_whitelist(x_beacon_token: str | None = Header(default=None)) -> dict[str, Any]:
+    async def get_whitelist(
+        x_beacon_token: str | None = Header(default=None),
+    ) -> dict[str, Any]:
         verify_token(x_beacon_token)
         return {"path": str(WHITELIST_PATH), "trusted": sorted(_load_whitelist())}
 

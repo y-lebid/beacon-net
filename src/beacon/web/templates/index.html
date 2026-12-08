@@ -1,35 +1,33 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="beacon-token" content="{{ session_token }}">
-  <meta name="beacon-status-beta" content="{{ 'true' if status_beta_enabled else 'false' }}">
+  <meta name="beacon-status-pages" content="true">
   <title>Beacon — Outbound Network Telemetry</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='img/favicon.svg') }}?v={{ version }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}?v={{ version }}-details">
 </head>
+
 <body>
 
   <header class="bn-header">
     <div class="bn-brand">
       <span class="bn-status-bar" id="risk-bar"></span>
-      <button
-        type="button"
-        class="bn-mascot-btn"
-        id="header-mascot-btn"
-        title="Click Byte the Hacker Bacon (try 5x!)"
-        aria-label="Beacon Mascot"
-        onclick="pokeMascot(event)"
-      >
+      <button type="button" class="bn-mascot-btn" id="header-mascot-btn" title="Click Byte the Hacker Bacon (try 5x!)"
+        aria-label="Beacon Mascot" onclick="pokeMascot(event)">
         <img src="{{ url_for('static', path='img/mascot-avatar.png') }}?v={{ version }}-avatar" alt="Byte Mascot">
       </button>
       <div class="bn-brand-text">
         <span class="bn-logo" id="bn-logo" onclick="pokeLogo()">BEACON</span>
-        <span class="bn-ver" id="bn-ver">OUTBOUND TELEMETRY // v2.0</span>
+        <span class="bn-ver" id="bn-ver">OUTBOUND TELEMETRY // v{{ version }}</span>
       </div>
     </div>
 
@@ -142,7 +140,9 @@
                 <span class="bn-mix-label"><i class="dot-burnt"></i>BURNT (Untrusted)</span>
                 <strong id="leg-burnt">0</strong>
               </div>
-              <div class="bn-bar"><div class="bn-bar-fill fill-burnt" id="bar-burnt"></div></div>
+              <div class="bn-bar">
+                <div class="bn-bar-fill fill-burnt" id="bar-burnt"></div>
+              </div>
             </div>
 
             <div class="bn-mix-item">
@@ -150,7 +150,9 @@
                 <span class="bn-mix-label"><i class="dot-crispy"></i>CRISPY (Custom Port)</span>
                 <strong id="leg-crispy">0</strong>
               </div>
-              <div class="bn-bar"><div class="bn-bar-fill fill-crispy" id="bar-crispy"></div></div>
+              <div class="bn-bar">
+                <div class="bn-bar-fill fill-crispy" id="bar-crispy"></div>
+              </div>
             </div>
 
             <div class="bn-mix-item">
@@ -158,7 +160,9 @@
                 <span class="bn-mix-label"><i class="dot-sizzling"></i>SIZZLING (80/443/53)</span>
                 <strong id="leg-sizzling">0</strong>
               </div>
-              <div class="bn-bar"><div class="bn-bar-fill fill-sizzling" id="bar-sizzling"></div></div>
+              <div class="bn-bar">
+                <div class="bn-bar-fill fill-sizzling" id="bar-sizzling"></div>
+              </div>
             </div>
 
             <div class="bn-mix-item">
@@ -166,7 +170,9 @@
                 <span class="bn-mix-label"><i class="dot-raw"></i>RAW (Non-Established)</span>
                 <strong id="leg-raw">0</strong>
               </div>
-              <div class="bn-bar"><div class="bn-bar-fill fill-raw" id="bar-raw"></div></div>
+              <div class="bn-bar">
+                <div class="bn-bar-fill fill-raw" id="bar-raw"></div>
+              </div>
             </div>
 
             <div class="bn-top-proc" id="top-processes-line">
@@ -179,14 +185,9 @@
       <section class="bn-toolbar">
         <div class="bn-search">
           <span class="bn-search-prompt" aria-hidden="true">&gt;_</span>
-          <input
-            type="text"
-            id="search-input"
-            aria-label="Search the live table by process, IP, port, or PID"
+          <input type="text" id="search-input" aria-label="Search the live table by process, IP, port, or PID"
             title="Filters the live table as you type. You can combine this with the roast buttons."
-            placeholder="Search live table: process, IP, port, or PID..."
-            oninput="handleSearchInput()"
-          >
+            placeholder="Search live table: process, IP, port, or PID..." oninput="handleSearchInput()">
         </div>
 
         <div class="bn-filters" id="filter-group">
@@ -217,18 +218,14 @@
         </table>
 
         <div class="bn-empty-mascot" id="empty-state-wrap" hidden>
-          <img
-            id="beacon-mascot"
-            data-src="{{ url_for('static', path='img/mascot.png') }}?v={{ version }}-optimized"
-            alt="Beacon Mascot"
-            class="bn-mascot-img"
-            onclick="pokeMascot()"
-          >
+          <img id="beacon-mascot" data-src="{{ url_for('static', path='img/mascot.png') }}?v={{ version }}-optimized"
+            alt="Beacon Mascot" class="bn-mascot-img" onclick="pokeMascot()">
           <div class="bn-empty-copy">
             <span class="bn-empty-badge" id="mascot-badge">RADAR CLEAR</span>
             <h3 id="mascot-title">No public outbound connections detected</h3>
             <p id="mascot-desc">When a process opens an outbound network socket, it will appear in the table above.</p>
-            <button type="button" class="bn-empty-clear" id="clear-live-filters" onclick="clearLiveFilters()" hidden>CLEAR FILTERS</button>
+            <button type="button" class="bn-empty-clear" id="clear-live-filters" onclick="clearLiveFilters()"
+              hidden>CLEAR FILTERS</button>
           </div>
         </div>
       </section>
@@ -282,7 +279,8 @@
   </main>
 
   <aside class="bn-mascot-toast" id="mascot-toast" aria-live="polite">
-    <img src="{{ url_for('static', path='img/mascot-avatar.png') }}?v={{ version }}-avatar" alt="Byte" class="bn-toast-avatar">
+    <img src="{{ url_for('static', path='img/mascot-avatar.png') }}?v={{ version }}-avatar" alt="Byte"
+      class="bn-toast-avatar">
     <div class="bn-toast-body">
       <div class="bn-toast-head">
         <span class="bn-toast-badge" id="toast-badge">BYTE // TERMINAL</span>
@@ -293,7 +291,8 @@
   </aside>
 
   <div class="bn-detail-overlay" id="connection-detail-overlay" hidden>
-    <button class="bn-detail-scrim" id="connection-detail-scrim" type="button" aria-label="Close connection details"></button>
+    <button class="bn-detail-scrim" id="connection-detail-scrim" type="button"
+      aria-label="Close connection details"></button>
     <aside class="bn-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="connection-detail-title">
       <header class="bn-detail-header">
         <div>
@@ -313,7 +312,8 @@
       <dl class="bn-detail-fields" id="connection-detail-fields"></dl>
       <div class="bn-detail-actions">
         <button class="bn-detail-copy" id="detail-copy-ip" type="button">COPY IP</button>
-        <a class="bn-detail-whois" id="detail-whois" href="#" target="_blank" rel="noopener noreferrer">OPEN WHOIS / RDAP ↗</a>
+        <a class="bn-detail-whois" id="detail-whois" href="#" target="_blank" rel="noopener noreferrer">OPEN WHOIS /
+          RDAP ↗</a>
       </div>
       <p class="bn-detail-copy-status" id="detail-copy-status" aria-live="polite"></p>
       <p class="bn-detail-note">WHOIS / RDAP opens a public lookup in a new tab.</p>
@@ -322,4 +322,5 @@
 
   <script src="{{ url_for('static', path='js/app.js') }}?v={{ version }}-details"></script>
 </body>
+
 </html>

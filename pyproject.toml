@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "beacon-net"
-version = "2.1.0.dev0"
+version = "2.1.0"
 description = "Local terminal and web monitor for outbound process network activity"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -23,10 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: System :: Networking :: Monitoring",
 ]
-dependencies = [
-    "psutil>=5.9.0",
-    "rich>=13.0.0",
-]
+dependencies = ["psutil>=5.9.0", "rich>=13.0.0"]
 
 [project.urls]
 Homepage = "https://github.com/y-lebid/beacon-net"
@@ -54,6 +51,7 @@ web = [
     "fastapi>=0.115.0",
     "uvicorn>=0.32.0",
     "jinja2>=3.1.4",
+    "websockets>=13.0",
 ]
 
 [tool.setuptools.package-data]
