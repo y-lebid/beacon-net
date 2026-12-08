@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 — Stable Release
+
+Beacon 2.0.0 finalizes the v2 release with both the terminal CLI and local web dashboard:
+
+- Hardened the local web server with `TrustedHostMiddleware`, bounded WebSocket clients (`MAX_CLIENTS = 32`), and input length limits.
+- Unified whitelist and database path handling across CLI and web via `beacon.config` and `beacon.database`.
+- Added strict positive finite interval validation and an internal PTR resolver flag for frozen/CLI builds.
+- Added `scripts/build_cli_dist.py` to package the terminal-only PyPI distribution separately from `[web]` extras.
+- Added SVG favicon, optimized mascot avatar assets, and responsive UI refinements.
+
 ## 2.0.0rc1 — Release Candidate 1
 
 This pre-release brings the Beacon 2.0 dashboard and monitoring updates together:

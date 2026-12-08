@@ -62,7 +62,8 @@ jobs:
           Copy-Item "dist/${{ matrix.binary_name }}" "release_assets/${{ matrix.artifact_name }}"
           Copy-Item "scripts/beacon.bat" "release_assets/beacon.bat"
           Copy-Item README.md, README.uk.md, CHANGELOG.md, LICENSE "release_assets/"
-          Copy-Item docs/*.pdf, docs/roast-levels.md "release_assets/"
+          New-Item -ItemType Directory -Force -Path "release_assets/docs"
+          Copy-Item docs/*.pdf, docs/roast-levels.md "release_assets/docs/"
 
       - name: Package Linux tar.gz archive
         if: ${{ matrix.archive }}
@@ -102,3 +103,32 @@ jobs:
           files: all_assets/*
           prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, '-') }}
           generate_release_notes: true
+
+  publish-pypi:
+    name: Publish package to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/beacon-net
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build terminal-only sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python scripts/build_cli_dist.py
+
+      - name: Publish CLI package to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi-cli
+          skip-existing: true

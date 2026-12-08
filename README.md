@@ -9,11 +9,9 @@
 
 **English** · [Українська](README.uk.md)
 
-Beacon is a local network monitor that shows which processes connect to public internet hosts. Version `2.0.0rc1` is the first release candidate for Beacon 2.0. It includes a live terminal view, a local web dashboard, background reverse DNS, and SQLite connection history.
+Beacon is a local network monitor that shows which processes connect to public internet hosts. Version `2.0.0` includes a live terminal view, a local web dashboard, background reverse DNS, and SQLite connection history.
 
-> This is pre-release software. Use the source installation below or the GitHub pre-release binaries to try `2.0.0rc1`. The terminal-only PyPI package will be published by the project maintainer after the CLI release is finalized. Until then, `pip install beacon-net` installs the latest version already available on PyPI, if any.
-
-The planned PyPI distribution will contain the terminal CLI only. The web dashboard remains available from a source checkout with the `[web]` extra and in the standalone GitHub release binaries.
+The PyPI distribution (`beacon-net`) contains the terminal CLI only. The web dashboard is available from a source checkout with the `[web]` extra and in the standalone GitHub release binaries.
 
 ### Documentation
 
@@ -48,17 +46,29 @@ The animated preview uses illustrative data:
 
 Reverse DNS depends on the local network resolver and remote PTR records. Provider labels are best-effort hostname matches, not verified ownership or safety ratings. WHOIS/RDAP opens an external lookup only when selected.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  OS["OS Sockets (psutil)"] --> MON["NetworkMonitor"]
+  WL["whitelist.json"] --> MON
+  MON -->|"Public IPv4 / IPv6 + Roast Level"| DB["history.db (SQLite)"]
+  MON -->|"Background PTR"| DNS["Reverse DNS Cache"]
+  DNS --> MON
+  MON -->|"Rich Live UI"| CLI["Terminal CLI (beacon)"]
+  MON -->|"WebSocket /ws + REST /api"| WEB["FastAPI 127.0.0.1:8765"]
+  WEB -->|"Session Token Auth"| UI["Web Dashboard (Browser)"]
+```
+
 ## Install
 
 ### PyPI package
 
-After the terminal CLI package is published, install it with:
+Install the terminal CLI package with:
 
 ```bash
-python -m pip install beacon-net
+pip install beacon-net
 ```
-
-Until then, this command will not install the `2.0.0rc1` pre-release.
 
 ### Prebuilt release binaries
 
@@ -76,14 +86,14 @@ On Windows, calculate the executable hash with PowerShell and compare it to its 
 Get-FileHash .\beacon-windows-x64.exe -Algorithm SHA256
 ```
 
-### Try the 2.0.0 release candidate from source
+### Install from source (with web dashboard)
 
 Python 3.10 or newer is required.
 
 ```bash
 git clone https://github.com/y-lebid/beacon-net.git
 cd beacon-net
-git checkout v2.0.0rc1
+git checkout v2.0.0
 python -m venv .venv
 ```
 
@@ -160,4 +170,4 @@ Run the automated checks locally with `pytest -v`. GitHub Actions runs the suite
 
 ## Release status
 
-`2.0.0rc1` is a preview release of Beacon 2.0. Features and behavior may change before the stable release. Feedback and bug reports are welcome.
+`2.0.0` is the stable release of Beacon 2.0. See [CHANGELOG.md](CHANGELOG.md) for the full list of changes. Feedback and bug reports are welcome.
