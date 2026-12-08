@@ -1,180 +1,446 @@
+from __future__ import annotations
+
 import argparse
 import json
-import math
-import socket
 import sys
 import time
+from dataclasses import asdict
+
 from rich.console import Console
 from rich.live import Live
 
 from beacon import __version__
+from beacon import config as beacon_config
 from beacon.config import WHITELIST_PATH, add_trusted_process, load_whitelist
-from beacon.database import DB_PATH, ConnectionHistoryDB
+from beacon.database import ConnectionHistoryDB
 from beacon.monitor import NetworkMonitor
-from beacon.ui import build_dashboard, print_history_table
+from beacon.tui_input import KeyReader
+from beacon.ui import (
+    ROAST_ORDER,
+    TuiState,
+    build_dashboard,
+    can_toggle_trust,
+    filter_connections,
+    filter_history,
+    filter_whitelist,
+    print_history_table,
+)
 
-console = Console()
+UI_POLL_INTERVAL = 0.04  # 25 FPS input polling loop
+FLASH_DURATION = 2.5
+DEFAULT_INTERVAL = 1.0
+MIN_INTERVAL = 0.2
+MAX_INTERVAL = 60.0
+DEFAULT_TOP = 100
 
 
-def _positive_int(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("must be a positive integer") from exc
-    if parsed <= 0:
-        raise argparse.ArgumentTypeError("must be a positive integer")
-    return parsed
-
-
-def _positive_float(value: str) -> float:
+def positive_float(value: str) -> float:
     try:
         parsed = float(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("must be a positive finite number") from exc
-    if not math.isfinite(parsed) or parsed <= 0:
-        raise argparse.ArgumentTypeError("must be a positive finite number")
+        raise argparse.ArgumentTypeError(f"invalid float value: {value!r}") from exc
+
+    if not (MIN_INTERVAL <= parsed <= MAX_INTERVAL):
+        raise argparse.ArgumentTypeError(
+            f"interval must be between {MIN_INTERVAL} and {MAX_INTERVAL} seconds"
+        )
     return parsed
 
 
-def _port_number(value: str) -> int:
+def positive_int(value: str) -> int:
     try:
         parsed = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("must be a port between 1 and 65535") from exc
-    if not 1 <= parsed <= 65535:
-        raise argparse.ArgumentTypeError("must be a port between 1 and 65535")
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from exc
+
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("value must be >= 1")
     return parsed
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="beacon",
-        description="Real-time outbound process network monitor",
+        description="Beacon — real-time outbound process network monitor & socket radar.",
     )
     parser.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {__version__}",
+        "-i",
+        "--interval",
+        type=positive_float,
+        default=DEFAULT_INTERVAL,
+        help=f"Refresh interval in seconds (default: {DEFAULT_INTERVAL})",
     )
     parser.add_argument(
-        "-i", "--interval",
-        type=_positive_float,
-        default=1.0,
-        help="Refresh interval in seconds (default: 1.0)",
-    )
-    parser.add_argument(
-        "--web",
-        action="store_true",
-        help="Start the local web dashboard",
-    )
-    parser.add_argument(
-        "--port",
-        type=_port_number,
-        default=8765,
-        help="Web dashboard port (default: 8765)",
-    )
-    parser.add_argument(
-        "--trust",
-        metavar="PROCESS",
-        help="Add a process name to the trusted whitelist and exit",
-    )
-    parser.add_argument(
-        "--whitelist",
-        action="store_true",
-        help="Show the current trusted whitelist path and entries",
+        "-n",
+        "--top",
+        type=positive_int,
+        default=DEFAULT_TOP,
+        help=f"Maximum rows to scan per refresh (default: {DEFAULT_TOP})",
     )
     parser.add_argument(
         "--history",
         action="store_true",
-        help="Display recorded outbound connection history from SQLite",
+        help="Print historical connection baseline from SQLite and exit",
     )
     parser.add_argument(
-        "--suspicious",
+        "--clear-history",
         action="store_true",
-        help="Filter --history output to show only BURNT and CRISPY entries",
+        help="Clear stored SQLite connection history and exit",
     )
     parser.add_argument(
-        "--limit",
-        type=_positive_int,
-        default=30,
-        help="Maximum number of rows to display with --history (default: 30)",
+        "--no-dns",
+        action="store_true",
+        help="Disable reverse DNS lookups (faster, IP-only mode)",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "-v",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    return parser.parse_args(argv)
 
 
-def main() -> None:
-    if len(sys.argv) == 3 and sys.argv[1] == "--beacon-internal-resolve-ip":
-        try:
-            hostname = socket.gethostbyaddr(sys.argv[2])[0]
-        except OSError:
-            hostname = ""
-        print(json.dumps(hostname))
+def _remove_trusted_process(process_name: str, whitelist: set[str]) -> None:
+    normalized = process_name.strip().lower()
+    if hasattr(beacon_config, "remove_trusted_process"):
+        beacon_config.remove_trusted_process(normalized)
+        whitelist.discard(normalized)
         return
 
-    args = parse_args()
+    whitelist.discard(normalized)
+    WHITELIST_PATH.parent.mkdir(parents=True, exist_ok=True)
+    WHITELIST_PATH.write_text(
+        json.dumps({"trusted_processes": sorted(whitelist)}, indent=2),
+        encoding="utf-8",
+    )
 
-    if args.web:
-        try:
-            from beacon.web.app import run_web_dashboard
-            run_web_dashboard(interval=args.interval, port=args.port)
-        except ModuleNotFoundError as exc:
-            web_modules = {
-                "beacon.web", "beacon.web.app", "fastapi", "starlette", "uvicorn", "jinja2"
-            }
-            if exc.name not in web_modules:
-                raise
-            raise SystemExit(
-                "The web dashboard is not included in the PyPI CLI package. "
-                'Install Beacon from source with `pip install -e ".[web]"` or use a release binary.'
-            ) from exc
-        return
 
-    if args.trust:
-        updated = add_trusted_process(args.trust)
-        console.print(f"[green]✓ Added [bold]{args.trust}[/bold] to whitelist ({len(updated)} total).[/]")
-        return
+def _set_flash(state: TuiState, message: str, now: float) -> None:
+    state.flash_message = message
+    state.flash_expires_at = now + FLASH_DURATION
 
-    if args.whitelist:
-        whitelist = load_whitelist()
-        console.print(f"[cyan]Whitelist file:[/] {WHITELIST_PATH}")
-        for proc in sorted(whitelist):
-            console.print(f"  • {proc}")
-        return
 
+def _get_selected_process(
+    state: TuiState,
+    connections: list[dict],
+    history_records: list[dict],
+    whitelist: set[str],
+) -> str | None:
+    if state.view == "live":
+        rows = filter_connections(connections, state)
+        if 0 <= state.selected_idx < len(rows):
+            return rows[state.selected_idx].get("process")
+    elif state.view == "history":
+        rows = filter_history(history_records, state)
+        if 0 <= state.selected_idx < len(rows):
+            return rows[state.selected_idx].get("process")
+    elif state.view == "whitelist":
+        items = filter_whitelist(sorted(whitelist), state)
+        if 0 <= state.selected_idx < len(items):
+            return items[state.selected_idx]
+    return None
+
+
+def _handle_key(
+    key: str,
+    state: TuiState,
+    connections: list[dict],
+    history_records: list[dict],
+    whitelist: set[str],
+    now: float,
+) -> tuple[bool, bool, bool]:
+    """
+    Handles a single keypress.
+    Returns (should_quit, state_changed, reload_history).
+    """
+    if state.search_active:
+        if key in ("ENTER", "ESC"):
+            state.search_active = False
+            return False, True, False
+        if key == "BACKSPACE":
+            if state.search_query:
+                state.search_query = state.search_query[:-1]
+                state.selected_idx = 0
+                return False, True, False
+            return False, False, False
+        if len(key) == 1 and key.isprintable():
+            state.search_query += key
+            state.selected_idx = 0
+            return False, True, False
+        return False, False, False
+
+    upper = key.upper()
+
+    if upper == "Q":
+        return True, False, False
+
+    if key == "ESC":
+        if state.inspector_open:
+            state.inspector_open = False
+            return False, True, False
+        if state.search_query:
+            state.search_query = ""
+            state.selected_idx = 0
+            return False, True, False
+        return False, False, False
+
+    if key == "UP":
+        if state.selected_idx > 0:
+            state.selected_idx -= 1
+            return False, True, False
+        return False, False, False
+
+    if key == "DOWN":
+        state.selected_idx += 1
+        return False, True, False
+
+    if key == "ENTER":
+        if state.view != "whitelist":
+            state.inspector_open = not state.inspector_open
+            return False, True, False
+        return False, False, False
+
+    if key == "1" and state.view != "live":
+        state.view = "live"
+        state.selected_idx = 0
+        return False, True, False
+
+    if key == "2" and state.view != "history":
+        state.view = "history"
+        state.selected_idx = 0
+        return False, True, True
+
+    if key == "3" and state.view != "whitelist":
+        state.view = "whitelist"
+        state.selected_idx = 0
+        state.inspector_open = False
+        return False, True, False
+
+    if key == "TAB":
+        order = ("live", "history", "whitelist")
+        next_view = order[(order.index(state.view) + 1) % len(order)]
+        state.view = next_view
+        state.selected_idx = 0
+        if next_view == "whitelist":
+            state.inspector_open = False
+        return False, True, next_view == "history"
+
+    if upper == "F":
+        next_idx = (ROAST_ORDER.index(state.roast_filter) + 1) % len(ROAST_ORDER)
+        state.roast_filter = ROAST_ORDER[next_idx]
+        state.selected_idx = 0
+        _set_flash(state, f"Filter: {state.roast_filter}", now)
+        return False, True, False
+
+    if key == "/":
+        state.search_active = True
+        return False, True, False
+
+    if key == "SPACE":
+        state.paused = not state.paused
+        _set_flash(state, "Stream paused" if state.paused else "Stream resumed", now)
+        return False, True, False
+
+    if upper == "T":
+        proc = _get_selected_process(state, connections, history_records, whitelist)
+        if not proc:
+            return False, False, False
+        if not can_toggle_trust(proc):
+            _set_flash(state, f"Cannot modify trust policy for '{proc}'", now)
+            return False, True, False
+
+        normalized = proc.strip().lower()
+        if normalized in whitelist:
+            _remove_trusted_process(normalized, whitelist)
+            _set_flash(state, f"Removed '{proc}' from whitelist", now)
+        else:
+            add_trusted_process(normalized)
+            whitelist.add(normalized)
+            _set_flash(state, f"Trusted '{proc}'", now)
+        return False, True, False
+
+    return False, False, False
+
+
+def _render_signature(
+    state: TuiState,
+    connections: list[dict],
+    history_records: list[dict],
+    whitelist: set[str],
+    term_height: int,
+    term_width: int,
+) -> tuple:
+    """Builds a lightweight comparable signature for dirty-check rendering."""
+    if state.view == "live":
+        visible_sig = tuple(
+            (
+                c["pid"],
+                c["process"],
+                c["remote_ip"],
+                c["remote_port"],
+                c["hostname"],
+                c["count"],
+                c["status"],
+                c["roast"],
+                c.get("is_new", False),
+            )
+            for c in filter_connections(connections, state)
+        )
+    elif state.view == "history":
+        visible_sig = tuple(
+            (
+                r["process"],
+                r["remote_ip"],
+                r["remote_port"],
+                r["hit_count"],
+                r["last_seen"],
+                r["roast_level"],
+            )
+            for r in filter_history(history_records, state)
+        )
+    else:
+        visible_sig = tuple(filter_whitelist(sorted(whitelist), state))
+
+    return (
+        asdict(state),
+        term_height,
+        term_width,
+        visible_sig,
+    )
+
+
+def run_tui(args: argparse.Namespace, console: Console) -> int:
     whitelist = load_whitelist()
     db = ConnectionHistoryDB()
+    monitor = NetworkMonitor(resolve_dns=not args.no_dns)
+    state = TuiState()
+
+    connections: list[dict] = monitor.scan(whitelist=whitelist, limit=args.top)
+    db.record_connections(connections)
+    history_records: list[dict] = db.fetch_history(limit=200)
+
+    last_scan_at = time.monotonic()
+    last_sig: tuple | None = None
+
+    try:
+        with KeyReader() as reader, Live(
+            build_dashboard(
+                connections,
+                state=state,
+                history_records=history_records,
+                trusted_processes=whitelist,
+                terminal_height=console.size.height,
+                interval=args.interval,
+            ),
+            console=console,
+            auto_refresh=False,
+            screen=True,
+        ) as live:
+            last_sig = _render_signature(
+                state,
+                connections,
+                history_records,
+                whitelist,
+                console.size.height,
+                console.size.width,
+            )
+
+            while True:
+                now = time.monotonic()
+                dirty = False
+
+                if state.flash_message and now >= state.flash_expires_at:
+                    state.flash_message = ""
+                    dirty = True
+
+                while True:
+                    key = reader.poll()
+                    if key is None:
+                        break
+                    should_quit, changed, reload_hist = _handle_key(
+                        key,
+                        state,
+                        connections,
+                        history_records,
+                        whitelist,
+                        now,
+                    )
+                    if should_quit:
+                        return 0
+                    if reload_hist:
+                        history_records = db.fetch_history(limit=200)
+                    if changed:
+                        dirty = True
+
+                if not state.paused and (now - last_scan_at) >= args.interval:
+                    whitelist = load_whitelist()
+                    connections = monitor.scan(whitelist=whitelist, limit=args.top)
+                    db.record_connections(connections)
+                    if state.view == "history":
+                        history_records = db.fetch_history(limit=200)
+                    last_scan_at = now
+                    dirty = True
+
+                current_sig = _render_signature(
+                    state,
+                    connections,
+                    history_records,
+                    whitelist,
+                    console.size.height,
+                    console.size.width,
+                )
+
+                if dirty or current_sig != last_sig:
+                    live.update(
+                        build_dashboard(
+                            connections,
+                            state=state,
+                            history_records=history_records,
+                            trusted_processes=whitelist,
+                            terminal_height=console.size.height,
+                            interval=args.interval,
+                        ),
+                        refresh=True,
+                    )
+                    last_sig = current_sig
+
+                time.sleep(UI_POLL_INTERVAL)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if hasattr(monitor, "shutdown"):
+            monitor.shutdown()
+        if hasattr(db, "close"):
+            db.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    console = Console()
+
+    if args.clear_history:
+        db = ConnectionHistoryDB()
+        try:
+            db.clear()
+        finally:
+            if hasattr(db, "close"):
+                db.close()
+        console.print("[green]Beacon connection history cleared.[/]")
+        return 0
 
     if args.history:
+        db = ConnectionHistoryDB()
         try:
-            console.print(f"[dim]Database: {DB_PATH}[/]")
-            records = db.get_recent_history(limit=args.limit, only_suspicious=args.suspicious)
-            print_history_table(records, console)
+            records = db.fetch_history(limit=200)
         finally:
-            db.close()
-        return
+            if hasattr(db, "close"):
+                db.close()
+        print_history_table(records, console)
+        return 0
 
-    monitor = None
-    try:
-        monitor = NetworkMonitor(trusted_processes=whitelist)
-        initial_scan = db.record_scan(monitor.scan())
-        with Live(
-            build_dashboard(initial_scan),
-            refresh_per_second=1,
-            screen=True,
-            vertical_overflow="crop",
-        ) as live:
-            while True:
-                time.sleep(args.interval)
-                monitor.set_trusted_processes(load_whitelist())
-                scanned = db.record_scan(monitor.scan())
-                live.update(build_dashboard(scanned))
-    except KeyboardInterrupt:
-        console.print("\n[bold yellow]🥓 Beacon stopped. Stay safe![/]")
-    finally:
-        if monitor is not None:
-            monitor.shutdown()
-        db.close()
+    return run_tui(args, console)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

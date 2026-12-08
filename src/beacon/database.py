@@ -186,5 +186,19 @@ class ConnectionHistoryDB:
         cursor = self._conn.execute(query, params)
         return [dict(row) for row in cursor.fetchall()]
 
+    def record_connections(self, connections: list[dict]) -> list[dict]:
+        """Alias for record_scan used by the TUI runner."""
+        return self.record_scan(connections)
+
+    def fetch_history(self, limit: int = 200, only_suspicious: bool = False) -> list[dict]:
+        """Alias for get_recent_history used by the TUI runner."""
+        return self.get_recent_history(limit=limit, only_suspicious=only_suspicious)
+
+    def clear(self) -> None:
+        """Removes all stored connection history and resets the in-memory baseline."""
+        with self._conn:
+            self._conn.execute("DELETE FROM connection_history;")
+        self._known_pairs.clear()
+
     def close(self) -> None:
         self._conn.close()

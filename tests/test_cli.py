@@ -1,4 +1,5 @@
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -58,6 +59,57 @@ def test_version_option_reports_package_version(monkeypatch, capsys):
 
     assert exc.value.code == 0
     assert capsys.readouterr().out.strip() == f"beacon {__version__}"
+
+
+def test_run_tui_polls_key_reader_and_quits(monkeypatch):
+    class FakeReader:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            pass
+
+        def poll(self):
+            return "q"
+
+    class FakeLive:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            pass
+
+    class FakeDatabase:
+        def record_connections(self, connections):
+            pass
+
+        def fetch_history(self, limit):
+            return []
+
+        def close(self):
+            pass
+
+    class FakeMonitor:
+        def __init__(self, resolve_dns):
+            pass
+
+        def scan(self, whitelist, limit):
+            return []
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(cli, "load_whitelist", lambda: set())
+    monkeypatch.setattr(cli, "ConnectionHistoryDB", FakeDatabase)
+    monkeypatch.setattr(cli, "NetworkMonitor", FakeMonitor)
+    monkeypatch.setattr(cli, "KeyReader", FakeReader)
+    monkeypatch.setattr(cli, "Live", lambda *args, **kwargs: FakeLive())
+    monkeypatch.setattr(cli, "build_dashboard", lambda *args, **kwargs: None)
+
+    args = SimpleNamespace(no_dns=True, top=10, interval=1)
+    console = SimpleNamespace(size=SimpleNamespace(height=24, width=80))
+
+    assert cli.run_tui(args, console) == 0
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "not-a-number"])

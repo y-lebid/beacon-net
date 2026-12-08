@@ -13,7 +13,6 @@ from beacon.monitor import NetworkMonitor
 
 ROAST_ORDER = ("ALL", "BURNT", "CRISPY", "SIZZLING", "RAW")
 
-# Палітра з макета (index.html)
 C_BG_TERM = "#0c0e14"
 C_BG_PANEL = "#11141d"
 C_BG_SEL = "#1c2333"
@@ -219,7 +218,6 @@ def _render_table(
     rows: list[tuple[bool, list]],
     empty_msg: str,
 ) -> Panel:
-    """Одна Table на всі рядки: спільна сітка, тому колонки не розʼїжджаються."""
     table = Table(
         box=box.HORIZONTALS,
         show_edge=False,
@@ -473,8 +471,13 @@ def build_dashboard(
     trusted_sorted = sorted(trusted_set)
 
     inspector_visible = active_state.inspector_open and active_state.view != "whitelist"
-    reserved_lines = 24 if inspector_visible else 17
-    max_rows = max(3, (terminal_height - reserved_lines) // 2)
+    reserved_lines = 15
+    if inspector_visible:
+        reserved_lines += 6
+    if active_state.view == "whitelist":
+        reserved_lines += 1
+
+    max_rows = max(4, terminal_height - reserved_lines)
 
     subtitle: Text | None = None
 
@@ -516,7 +519,6 @@ def build_dashboard(
 
 
 def print_history_table(records: list[dict], console: Console) -> None:
-    """Друкує історію підключень з SQLite."""
     if not records:
         console.print("[yellow]No connection history found yet. Run `beacon` first to collect telemetry.[/]")
         return
