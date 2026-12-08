@@ -38,42 +38,20 @@ See [docs/roast-levels.md](docs/roast-levels.md) for the classification rules.
 
 ## Architecture
 
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/y-lebid/beacon-net?utm_source=readme&utm_medium=badge)
+
 ```mermaid
 flowchart TB
-  subgraph OS["Operating system and network"]
-    SOCK["OS sockets (psutil.net_connections)"]
-    PTR["Background PTR resolver"]
-    EXT["External WHOIS / RDAP (on demand)"]
-  end
-
-  subgraph CORE["Beacon core (src/beacon)"]
-    MON["NetworkMonitor: public-IP filtering, grouping, roast"]
-    CFG["Process trust list"]
-    SEC["Protected local paths"]
-    DB["ConnectionHistoryDB (SQLite WAL)"]
-  end
-
-  subgraph UI["User interfaces"]
-    TUI["Terminal TUI"]
-    WEB["FastAPI on 127.0.0.1:8765"]
-    BROWSER["Web dashboard"]
-  end
-
-  SOCK --> MON
-  MON -->|"Async IP lookup"| PTR
-  PTR -->|"Hostname and provider"| MON
-  CFG --> MON
-  SEC --> CFG
-  SEC --> DB
-  MON -->|"Observations"| DB
-  MON --> TUI
-  DB -->|"History and NEW flags"| TUI
-  CFG <-->|"Trust / untrust"| TUI
-  MON --> WEB
-  DB -->|"History API"| WEB
-  CFG <-->|"Session-token API"| WEB
-  WEB <-->|"WebSocket and JSON API"| BROWSER
-  BROWSER -.->|"Optional lookup"| EXT
+  SOCK["OS sockets · psutil"] --> MON["Beacon network monitor<br/>filter · group · classify"]
+  TRUST["Process whitelist"] --> MON
+  MON --> DNS["Background PTR lookup"]
+  DNS --> MON
+  MON --> DB["SQLite history"]
+  MON --> TUI["Terminal TUI"]
+  MON --> API["Local web API"]
+  DB --> API
+  API --> WEB["Browser dashboard"]
+  WEB -. on demand .-> EXT["WHOIS / RDAP"]
 ```
 
 - **Monitor:** reads public internet sockets, groups repeated targets, and assigns roast levels.

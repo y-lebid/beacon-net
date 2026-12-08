@@ -38,42 +38,20 @@
 
 ## Архітектура
 
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/y-lebid/beacon-net?utm_source=readme&utm_medium=badge)
+
 ```mermaid
 flowchart TB
-  subgraph OS["Операційна система та мережа"]
-    SOCK["Сокети ОС (psutil.net_connections)"]
-    PTR["Фоновий PTR-резолвер"]
-    EXT["Зовнішній WHOIS / RDAP (за запитом)"]
-  end
-
-  subgraph CORE["Ядро Beacon (src/beacon)"]
-    MON["NetworkMonitor: публічні IP, групування, roast"]
-    CFG["Список довірених процесів"]
-    SEC["Захищені локальні шляхи"]
-    DB["ConnectionHistoryDB (SQLite WAL)"]
-  end
-
-  subgraph UI["Інтерфейси користувача"]
-    TUI["Термінальний TUI"]
-    WEB["FastAPI на 127.0.0.1:8765"]
-    BROWSER["Вебпанель"]
-  end
-
-  SOCK --> MON
-  MON -->|"Асинхронний пошук IP"| PTR
-  PTR -->|"Hostname та провайдер"| MON
-  CFG --> MON
-  SEC --> CFG
-  SEC --> DB
-  MON -->|"Спостереження"| DB
-  MON --> TUI
-  DB -->|"Історія та NEW-позначки"| TUI
-  CFG <-->|"Довірити / скасувати довіру"| TUI
-  MON --> WEB
-  DB -->|"API історії"| WEB
-  CFG <-->|"API з токеном сесії"| WEB
-  WEB <-->|"WebSocket і JSON API"| BROWSER
-  BROWSER -.->|"Необов’язковий пошук"| EXT
+  SOCK["Сокети ОС · psutil"] --> MON["Мережевий монітор Beacon<br/>фільтрація · групування · класифікація"]
+  TRUST["Список довіри"] --> MON
+  MON --> DNS["Фоновий PTR-запит"]
+  DNS --> MON
+  MON --> DB["Історія SQLite"]
+  MON --> TUI["Термінальний TUI"]
+  MON --> API["Локальний веб-API"]
+  DB --> API
+  API --> WEB["Вебпанель у браузері"]
+  WEB -. за запитом .-> EXT["WHOIS / RDAP"]
 ```
 
 - **Монітор:** збирає публічні мережеві сокети, групує повторювані цілі та визначає рівень `roast`.
