@@ -1,8 +1,6 @@
 # 🥓 Beacon CLI
 
-<p align="left">
-  <img src="assets/beacon-net-social-preview-v2.1.0.jpeg" alt="Beacon — Outbound Network Telemetry" width="100%">
-</p>
+![Beacon — Outbound Network Telemetry](https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/beacon-net-social-preview-v2.1.0.jpeg)
 
 **See which processes are making outbound connections.**
 
