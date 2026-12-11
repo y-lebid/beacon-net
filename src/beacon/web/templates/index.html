@@ -46,6 +46,9 @@
     </nav>
 
     <div class="bn-controls">
+      <div class="bn-engine-pill" id="engine-pill" title="Active socket scanner backend and last scan latency">
+        ENGINE: AUTO
+      </div>
       <div class="bn-stream-pill">
         <span class="bn-led" id="conn-dot"></span>
         <span id="conn-label">CONNECTING</span>
@@ -64,7 +67,7 @@
         <div class="bn-ch bn-ch-burnt">
           <div class="bn-ch-top">
             <span>UNTRUSTED ALERTS</span>
-            <span class="bn-tag val-burnt">BURNT</span>
+            <span class="bn-tag val-unknown">UNKNOWN</span>
           </div>
           <div class="bn-ch-body">
             <span class="bn-num val-burnt" id="hero-burnt-val">0</span>
@@ -92,7 +95,7 @@
         <div class="bn-ch">
           <div class="bn-ch-top">
             <span>STANDARD PORTS</span>
-            <span class="bn-tag val-sizzling">SIZZLING</span>
+            <span class="bn-tag val-locked">LOCKED</span>
           </div>
           <div class="bn-ch-body">
             <span class="bn-num val-sizzling" id="kpi-sizzling">0</span>
@@ -106,7 +109,7 @@
         <div class="bn-ch">
           <div class="bn-ch-top">
             <span>CUSTOM PORTS</span>
-            <span class="bn-tag val-crispy">CRISPY</span>
+            <span class="bn-tag val-port-drift">PORT-DRIFT</span>
           </div>
           <div class="bn-ch-body">
             <span class="bn-num val-crispy" id="kpi-crispy">0</span>
@@ -131,13 +134,13 @@
 
         <div class="bn-panel">
           <div class="bn-panel-head">
-            <span>ROAST DISTRIBUTION</span>
+            <span>SIGNAL DISTRIBUTION</span>
             <span class="bn-panel-meta" id="donut-total">0 SOCKETS</span>
           </div>
           <div class="bn-mix-list">
             <div class="bn-mix-item">
               <div class="bn-mix-head">
-                <span class="bn-mix-label"><i class="dot-burnt"></i>BURNT (Untrusted)</span>
+                <span class="bn-mix-label"><i class="dot-unknown"></i>UNKNOWN (Untrusted)</span>
                 <strong id="leg-burnt">0</strong>
               </div>
               <div class="bn-bar">
@@ -147,7 +150,7 @@
 
             <div class="bn-mix-item">
               <div class="bn-mix-head">
-                <span class="bn-mix-label"><i class="dot-crispy"></i>CRISPY (Custom Port)</span>
+                <span class="bn-mix-label"><i class="dot-port-drift"></i>PORT-DRIFT (Custom Port)</span>
                 <strong id="leg-crispy">0</strong>
               </div>
               <div class="bn-bar">
@@ -157,7 +160,7 @@
 
             <div class="bn-mix-item">
               <div class="bn-mix-head">
-                <span class="bn-mix-label"><i class="dot-sizzling"></i>SIZZLING (80/443/53)</span>
+                <span class="bn-mix-label"><i class="dot-locked"></i>LOCKED (80/443/53)</span>
                 <strong id="leg-sizzling">0</strong>
               </div>
               <div class="bn-bar">
@@ -167,7 +170,7 @@
 
             <div class="bn-mix-item">
               <div class="bn-mix-head">
-                <span class="bn-mix-label"><i class="dot-raw"></i>RAW (Non-Established)</span>
+                <span class="bn-mix-label"><i class="dot-standby"></i>STANDBY (Non-Established)</span>
                 <strong id="leg-raw">0</strong>
               </div>
               <div class="bn-bar">
@@ -186,17 +189,17 @@
         <div class="bn-search">
           <span class="bn-search-prompt" aria-hidden="true">&gt;_</span>
           <input type="text" id="search-input" aria-label="Search the live table by process, IP, port, or PID"
-            title="Filters the live table as you type. You can combine this with the roast buttons."
+            title="Filters the live table as you type. You can combine this with the signal buttons."
             placeholder="Search live table: process, IP, port, or PID..." oninput="handleSearchInput()">
         </div>
 
         <div class="bn-filters" id="filter-group">
-          <button class="bn-filter-btn active" onclick="setRoastFilter('ALL', this)">ALL</button>
-          <button class="bn-filter-btn" onclick="setRoastFilter('BURNT', this)">BURNT</button>
-          <button class="bn-filter-btn" onclick="setRoastFilter('CRISPY', this)">CRISPY</button>
-          <button class="bn-filter-btn" onclick="setRoastFilter('SIZZLING', this)">SIZZLING</button>
-          <button class="bn-filter-btn" onclick="setRoastFilter('RAW', this)">RAW</button>
-          <button class="bn-filter-btn" onclick="setRoastFilter('NEW', this)">[NEW]</button>
+          <button class="bn-filter-btn active" onclick="setSignalFilter('ALL', this)">ALL</button>
+          <button class="bn-filter-btn" onclick="setSignalFilter('UNKNOWN', this)">UNKNOWN</button>
+          <button class="bn-filter-btn" onclick="setSignalFilter('PORT-DRIFT', this)">PORT-DRIFT</button>
+          <button class="bn-filter-btn" onclick="setSignalFilter('LOCKED', this)">LOCKED</button>
+          <button class="bn-filter-btn" onclick="setSignalFilter('STANDBY', this)">STANDBY</button>
+          <button class="bn-filter-btn" onclick="setSignalFilter('NEW', this)">[NEW]</button>
         </div>
       </section>
 
@@ -210,7 +213,7 @@
               <th>REMOTE TARGET</th>
               <th>SOCKETS</th>
               <th>STATE</th>
-              <th>ROAST LEVEL</th>
+              <th>SIGNAL LEVEL</th>
               <th class="bn-col-action">TRUST POLICY</th>
             </tr>
           </thead>
@@ -236,7 +239,7 @@
         <span class="bn-panel-head-plain">CONNECTION HISTORY (~/.beacon/history.db)</span>
         <div class="bn-filters">
           <button class="bn-filter-btn active" onclick="loadHistory(false, this)">ALL RECORDS</button>
-          <button class="bn-filter-btn" onclick="loadHistory(true, this)">SUSPICIOUS (BURNT & CRISPY)</button>
+          <button class="bn-filter-btn" onclick="loadHistory(true, this)">SUSPICIOUS (UNKNOWN & PORT-DRIFT)</button>
         </div>
       </div>
       <div class="bn-table-wrap">
@@ -245,7 +248,7 @@
             <tr>
               <th>PROCESS</th>
               <th>REMOTE TARGET</th>
-              <th>ROAST LEVEL</th>
+              <th>SIGNAL LEVEL</th>
               <th>OBSERVATIONS</th>
               <th>LAST SEEN</th>
             </tr>

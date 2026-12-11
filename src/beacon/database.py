@@ -1,11 +1,18 @@
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-import sqlite3
 
 from beacon.config import CONFIG_DIR
 from beacon.security import ensure_secure_dir, secure_file
 
 DB_PATH = CONFIG_DIR / "history.db"
+
+LEGACY_SIGNAL_MAP = {
+    "BURNT": "UNKNOWN",
+    "CRISPY": "PORT-DRIFT",
+    "SIZZLING": "LOCKED",
+    "RAW": "STANDBY",
+}
 
 
 class ConnectionHistoryDB:
@@ -22,6 +29,7 @@ class ConnectionHistoryDB:
         self._known_pairs: set[tuple[str, str, int]] = set()
         try:
             self._init_schema()
+            self._migrate_legacy_schema()
             self._normalize_existing_process_names()
             self._load_baseline()
             if str(self.db_path) != ":memory:":
@@ -48,7 +56,7 @@ class ConnectionHistoryDB:
                     remote_ip TEXT NOT NULL,
                     hostname TEXT NOT NULL,
                     remote_port INTEGER NOT NULL,
-                    roast_level TEXT NOT NULL,
+                    signal_level TEXT NOT NULL,
                     first_seen TEXT NOT NULL,
                     last_seen TEXT NOT NULL,
                     hit_count INTEGER NOT NULL DEFAULT 1,
@@ -63,6 +71,23 @@ class ConnectionHistoryDB:
                 """
             )
 
+    def _migrate_legacy_schema(self) -> None:
+        """Migrates v2.1.x roast_level column and labels to v2.2.0 signal_level."""
+        cols = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(connection_history);")
+        }
+        with self._conn:
+            if "roast_level" in cols and "signal_level" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE connection_history RENAME COLUMN roast_level TO signal_level;"
+                )
+            for old_label, new_label in LEGACY_SIGNAL_MAP.items():
+                self._conn.execute(
+                    "UPDATE connection_history SET signal_level = ? WHERE signal_level = ?;",
+                    (new_label, old_label),
+                )
+
     def _load_baseline(self) -> None:
         """Loads previously seen (process, ip, port) tuples into memory for O(1) anomaly checks."""
         cursor = self._conn.execute(
@@ -75,36 +100,51 @@ class ConnectionHistoryDB:
 
     def _normalize_existing_process_names(self) -> None:
         """Merges legacy rows that differ only by process-name casing."""
-        rows = [dict(row) for row in self._conn.execute(
-            "SELECT process, remote_ip, hostname, remote_port, roast_level, first_seen, last_seen, hit_count "
-            "FROM connection_history;"
-        )]
+        rows = [
+            dict(row)
+            for row in self._conn.execute(
+                "SELECT process, remote_ip, hostname, remote_port, signal_level, first_seen, last_seen, hit_count "
+                "FROM connection_history;"
+            )
+        ]
         grouped: dict[tuple[str, str, int], list[dict]] = {}
         for row in rows:
             key = (row["process"].lower(), row["remote_ip"], row["remote_port"])
             grouped.setdefault(key, []).append(row)
 
-        if all(row["process"] == row["process"].lower() for row in rows) and len(grouped) == len(rows):
+        if all(row["process"] == row["process"].lower() for row in rows) and len(
+            grouped
+        ) == len(rows):
             return
 
         merged = []
         for (process, remote_ip, remote_port), variants in grouped.items():
             latest = max(variants, key=lambda row: row["last_seen"])
             named_hosts = [row for row in variants if row["hostname"] != remote_ip]
-            hostname = max(named_hosts, key=lambda row: row["last_seen"])["hostname"] if named_hosts else remote_ip
-            merged.append((
-                process, remote_ip, hostname, remote_port, latest["roast_level"],
-                min(row["first_seen"] for row in variants),
-                max(row["last_seen"] for row in variants),
-                sum(row["hit_count"] for row in variants),
-            ))
+            hostname = (
+                max(named_hosts, key=lambda row: row["last_seen"])["hostname"]
+                if named_hosts
+                else remote_ip
+            )
+            merged.append(
+                (
+                    process,
+                    remote_ip,
+                    hostname,
+                    remote_port,
+                    latest["signal_level"],
+                    min(row["first_seen"] for row in variants),
+                    max(row["last_seen"] for row in variants),
+                    sum(row["hit_count"] for row in variants),
+                )
+            )
 
         with self._conn:
             self._conn.execute("DELETE FROM connection_history;")
             self._conn.executemany(
                 """
                 INSERT INTO connection_history (
-                    process, remote_ip, hostname, remote_port, roast_level,
+                    process, remote_ip, hostname, remote_port, signal_level,
                     first_seen, last_seen, hit_count
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
                 """,
@@ -119,7 +159,7 @@ class ConnectionHistoryDB:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         upsert_sql = """
             INSERT INTO connection_history (
-                process, remote_ip, hostname, remote_port, roast_level, first_seen, last_seen, hit_count
+                process, remote_ip, hostname, remote_port, signal_level, first_seen, last_seen, hit_count
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(process, remote_ip, remote_port) DO UPDATE SET
@@ -127,7 +167,7 @@ class ConnectionHistoryDB:
                     WHEN excluded.hostname != excluded.remote_ip THEN excluded.hostname
                     ELSE connection_history.hostname
                 END,
-                roast_level = excluded.roast_level,
+                signal_level = excluded.signal_level,
                 last_seen = excluded.last_seen,
                 hit_count = connection_history.hit_count + excluded.hit_count;
         """
@@ -146,7 +186,7 @@ class ConnectionHistoryDB:
                     item["remote_ip"],
                     item["hostname"],
                     item["remote_port"],
-                    item["roast"],
+                    item["signal"],
                     now,
                     now,
                     item["count"],
@@ -156,7 +196,6 @@ class ConnectionHistoryDB:
         with self._conn:
             self._conn.executemany(upsert_sql, rows_to_upsert)
 
-        # Keep the in-memory baseline aligned with committed database state.
         self._known_pairs.update(pairs_in_scan)
 
         for item in connections:
@@ -168,17 +207,19 @@ class ConnectionHistoryDB:
 
         return connections
 
-    def get_recent_history(self, limit: int = 30, only_suspicious: bool = False) -> list[dict]:
+    def get_recent_history(
+        self, limit: int = 30, only_suspicious: bool = False
+    ) -> list[dict]:
         """Fetches historical records ordered by most recent activity."""
         if limit <= 0:
             raise ValueError("limit must be a positive integer")
         query = """
-            SELECT process, remote_ip, hostname, remote_port, roast_level, first_seen, last_seen, hit_count
+            SELECT process, remote_ip, hostname, remote_port, signal_level, first_seen, last_seen, hit_count
             FROM connection_history
         """
         params: list = []
         if only_suspicious:
-            query += " WHERE roast_level IN ('BURNT', 'CRISPY')"
+            query += " WHERE signal_level IN ('UNKNOWN', 'PORT-DRIFT')"
 
         query += " ORDER BY last_seen DESC LIMIT ?;"
         params.append(limit)
@@ -190,7 +231,9 @@ class ConnectionHistoryDB:
         """Alias for record_scan used by the TUI runner."""
         return self.record_scan(connections)
 
-    def fetch_history(self, limit: int = 200, only_suspicious: bool = False) -> list[dict]:
+    def fetch_history(
+        self, limit: int = 200, only_suspicious: bool = False
+    ) -> list[dict]:
         """Alias for get_recent_history used by the TUI runner."""
         return self.get_recent_history(limit=limit, only_suspicious=only_suspicious)
 

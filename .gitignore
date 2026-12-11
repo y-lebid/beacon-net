@@ -28,3 +28,15 @@ htmlcov/
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# Native Rust & C++ build artifacts
+/target/
+native/rust/target/
+native/cpp/build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.so
+*.pyd
+*.dylib
+*.dll

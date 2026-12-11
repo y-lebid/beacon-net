@@ -286,18 +286,26 @@ body {
   gap: 12px;
 }
 
-.bn-stream-pill {
+.bn-engine-pill {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
   background-color: var(--bg-panel);
   border: 1px solid var(--border-line);
-  padding: 6px 12px;
+  color: var(--text-secondary);
+  padding: 6px 10px;
   border-radius: 3px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .bn-engine-pill {
+    display: none;
+  }
 }
 
 .bn-led {
@@ -425,12 +433,28 @@ body {
   color: var(--risk-burnt);
 }
 
+.val-unknown {
+  color: var(--risk-burnt);
+}
+
 .val-crispy {
+  color: var(--risk-crispy);
+}
+
+.val-port-drift {
   color: var(--risk-crispy);
 }
 
 .val-sizzling {
   color: var(--risk-sizzling);
+}
+
+.val-locked {
+  color: var(--risk-sizzling);
+}
+
+.val-standby {
+  color: var(--risk-raw);
 }
 
 .bn-grid-mid {
@@ -530,7 +554,15 @@ body {
   background-color: var(--risk-burnt);
 }
 
+.dot-unknown {
+  background-color: var(--risk-burnt);
+}
+
 .dot-crispy {
+  background-color: var(--risk-crispy);
+}
+
+.dot-port-drift {
   background-color: var(--risk-crispy);
 }
 
@@ -538,7 +570,15 @@ body {
   background-color: var(--risk-sizzling);
 }
 
+.dot-locked {
+  background-color: var(--risk-sizzling);
+}
+
 .dot-raw {
+  background-color: var(--risk-raw);
+}
+
+.dot-standby {
   background-color: var(--risk-raw);
 }
 
@@ -747,15 +787,15 @@ body {
   background-color: var(--risk-raw);
 }
 
-tr[data-roast="BURNT"] .bn-idx-cell::before {
+tr[data-roast="UNKNOWN"] .bn-idx-cell::before {
   background-color: var(--risk-burnt);
 }
 
-tr[data-roast="CRISPY"] .bn-idx-cell::before {
+tr[data-roast="PORT-DRIFT"] .bn-idx-cell::before {
   background-color: var(--risk-crispy);
 }
 
-tr[data-roast="SIZZLING"] .bn-idx-cell::before {
+tr[data-roast="LOCKED"] .bn-idx-cell::before {
   background-color: var(--risk-sizzling);
 }
 
@@ -1033,15 +1073,15 @@ tr[data-roast="SIZZLING"] .bn-idx-cell::before {
     background-color: var(--risk-raw);
   }
 
-  .bn-table tbody tr[data-roast="BURNT"]::before {
+  .bn-table tbody tr[data-roast="UNKNOWN"]::before {
     background-color: var(--risk-burnt);
   }
 
-  .bn-table tbody tr[data-roast="CRISPY"]::before {
+  .bn-table tbody tr[data-roast="PORT-DRIFT"]::before {
     background-color: var(--risk-crispy);
   }
 
-  .bn-table tbody tr[data-roast="SIZZLING"]::before {
+  .bn-table tbody tr[data-roast="LOCKED"]::before {
     background-color: var(--risk-sizzling);
   }
 

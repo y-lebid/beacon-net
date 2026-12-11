@@ -25,7 +25,7 @@ def web_client(tmp_path, monkeypatch):
             "hostname": "a1.1e100.net",
             "remote_port": 443,
             "status": "ESTABLISHED",
-            "roast": "SIZZLING",
+            "signal": "LOCKED",
             "count": 2,
         },
         {
@@ -35,7 +35,7 @@ def web_client(tmp_path, monkeypatch):
             "hostname": "malicious.example",
             "remote_port": 4444,
             "status": "ESTABLISHED",
-            "roast": "BURNT",
+            "signal": "UNKNOWN",
             "count": 1,
         },
     ]
@@ -77,7 +77,7 @@ def test_scanner_initialization_failure_keeps_dashboard_available(tmp_path, monk
     monkeypatch.setattr(web_app, "WHITELIST_PATH", tmp_path / "whitelist.json")
     monkeypatch.setattr(web_app, "HISTORY_DB_PATH", tmp_path / "history.db")
 
-    def fail_monitor_init(self, trusted_processes):
+    def fail_monitor_init(self, trusted_processes, engine="auto"):
         raise NameError("ThreadPoolExecutor is not defined")
 
     monkeypatch.setattr(NetworkMonitor, "__init__", fail_monitor_init)
@@ -93,7 +93,12 @@ def test_scanner_initialization_failure_keeps_dashboard_available(tmp_path, monk
             snapshot = json.loads(websocket.receive_text())
 
     assert snapshot["total_sockets"] == 0
-    assert snapshot["counts"] == {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0}
+    assert snapshot["counts"] == {
+        "UNKNOWN": 0,
+        "PORT-DRIFT": 0,
+        "LOCKED": 0,
+        "STANDBY": 0,
+    }
     assert snapshot["connections"] == []
     assert snapshot["scanner_error"] == "NameError: ThreadPoolExecutor is not defined"
 

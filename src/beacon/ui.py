@@ -11,28 +11,28 @@ from rich.text import Text
 from beacon import __version__
 from beacon.monitor import NetworkMonitor
 
-ROAST_ORDER = ("ALL", "BURNT", "CRISPY", "SIZZLING", "RAW")
+SIGNAL_ORDER = ("ALL", "UNKNOWN", "PORT-DRIFT", "LOCKED", "STANDBY")
 
-C_BG_TERM = "#0c0e14"
-C_BG_PANEL = "#11141d"
-C_BG_SEL = "#1c2333"
-C_BORDER_DIM = "#262d3d"
-C_BORDER_BRIGHT = "#3d4861"
+C_BG_TERM = "#0d1117"
+C_BG_PANEL = "#161b22"
+C_BG_SEL = "#1c2b3a"
+C_BORDER_DIM = "#21262d"
+C_BORDER_BRIGHT = "#30363d"
 C_ACCENT = "#58a6ff"
 C_TEXT = "#e6edf3"
-C_DIM = "#7d8590"
-C_BURNT = "#ff5555"
-C_CRISPY = "#f1fa8c"
-C_SIZZLING = "#50fa7b"
-C_RAW = "#8b949e"
-C_CYAN = "#8be9fd"
+C_DIM = "#8b949e"
+C_UNKNOWN = "#f85149"
+C_PORT_DRIFT = "#d29922"
+C_LOCKED = "#3fb950"
+C_STANDBY = "#8b949e"
+C_CYAN = "#39c5cf"
 C_PURPLE = "#bd93f9"
 
-ROAST_COLORS = {
-    "BURNT": C_BURNT,
-    "CRISPY": C_CRISPY,
-    "SIZZLING": C_SIZZLING,
-    "RAW": C_RAW,
+SIGNAL_COLORS = {
+    "UNKNOWN": C_UNKNOWN,
+    "PORT-DRIFT": C_PORT_DRIFT,
+    "LOCKED": C_LOCKED,
+    "STANDBY": C_STANDBY,
 }
 
 NON_TRUSTABLE_PROCESSES = {"system / unknown", ""}
@@ -40,9 +40,9 @@ NON_TRUSTABLE_PROCESSES = {"system / unknown", ""}
 
 @dataclass
 class TuiState:
-    view: str = "live"          # "live" | "history" | "whitelist"
+    view: str = "live"  # "live" | "history" | "whitelist"
     selected_idx: int = 0
-    roast_filter: str = "ALL"
+    signal_filter: str = "ALL"
     search_query: str = ""
     search_active: bool = False
     inspector_open: bool = False
@@ -64,12 +64,18 @@ def filter_connections(connections: list[dict], state: TuiState) -> list[dict]:
     query = state.search_query.strip().lower()
     filtered: list[dict] = []
     for item in connections:
-        if state.roast_filter != "ALL" and item.get("roast") != state.roast_filter:
+        if state.signal_filter != "ALL" and item.get("signal") != state.signal_filter:
             continue
         if query:
             haystack = " ".join(
                 str(item.get(field, ""))
-                for field in ("process", "remote_ip", "hostname", "provider", "remote_port")
+                for field in (
+                    "process",
+                    "remote_ip",
+                    "hostname",
+                    "provider",
+                    "remote_port",
+                )
             ).lower()
             if query not in haystack:
                 continue
@@ -81,7 +87,10 @@ def filter_history(records: list[dict], state: TuiState) -> list[dict]:
     query = state.search_query.strip().lower()
     filtered: list[dict] = []
     for row in records:
-        if state.roast_filter != "ALL" and row.get("roast_level") != state.roast_filter:
+        if (
+            state.signal_filter != "ALL"
+            and row.get("signal_level") != state.signal_filter
+        ):
             continue
         if query:
             haystack = " ".join(
@@ -109,8 +118,8 @@ def _visible_slice(total: int, selected: int, max_rows: int) -> tuple[int, int]:
     return start, start + max_rows
 
 
-def _roast_badge(level: str) -> Text:
-    return Text(f"● {level}", style=f"bold {ROAST_COLORS.get(level, C_RAW)}")
+def _signal_badge(level: str) -> Text:
+    return Text(f"● {level}", style=f"bold {SIGNAL_COLORS.get(level, C_STANDBY)}")
 
 
 def _append_kpi(text: Text, label: str, value: int, color: str) -> None:
@@ -119,19 +128,25 @@ def _append_kpi(text: Text, label: str, value: int, color: str) -> None:
     text.append("   ")
 
 
-def _build_header_panel(connections: list[dict], state: TuiState, interval: float = 1.0) -> Panel:
-    counts = {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0}
+def _build_header_panel(
+    connections: list[dict],
+    state: TuiState,
+    interval: float = 1.0,
+    engine_name: str = "python",
+    scan_ms: float = 0.0,
+) -> Panel:
+    counts = {"UNKNOWN": 0, "PORT-DRIFT": 0, "LOCKED": 0, "STANDBY": 0}
     total_sockets = 0
     for item in connections:
         sockets = int(item.get("count", 1))
         total_sockets += sockets
-        roast = item.get("roast", "RAW")
-        if roast in counts:
-            counts[roast] += sockets
+        signal = item.get("signal", "STANDBY")
+        if signal in counts:
+            counts[signal] += sockets
 
     brand = Text()
-    brand.append("🥓 BEACON ", style=f"bold {C_TEXT}")
-    brand.append(f" v{__version__} ", style=f"bold {C_BG_TERM} on {C_SIZZLING}")
+    brand.append("BEACON ", style=f"bold {C_ACCENT}")
+    brand.append(f" v{__version__} ", style=f"bold {C_BG_TERM} on {C_CYAN}")
 
     tabs = [
         ("live", "1", "LIVE RADAR"),
@@ -160,18 +175,22 @@ def _build_header_panel(connections: list[dict], state: TuiState, interval: floa
 
     stats = Text()
     _append_kpi(stats, "SOCKETS", total_sockets, C_TEXT)
-    _append_kpi(stats, "BURNT", counts["BURNT"], C_BURNT)
-    _append_kpi(stats, "CRISPY", counts["CRISPY"], C_CRISPY)
-    _append_kpi(stats, "SIZZLING", counts["SIZZLING"], C_SIZZLING)
-    _append_kpi(stats, "RAW", counts["RAW"], C_RAW)
+    _append_kpi(stats, "UNKNOWN", counts["UNKNOWN"], C_UNKNOWN)
+    _append_kpi(stats, "PORT-DRIFT", counts["PORT-DRIFT"], C_PORT_DRIFT)
+    _append_kpi(stats, "LOCKED", counts["LOCKED"], C_LOCKED)
+    _append_kpi(stats, "STANDBY", counts["STANDBY"], C_STANDBY)
+    stats.append(f"ENGINE: {engine_name.upper()}", style=f"bold {C_ACCENT}")
+    if scan_ms > 0:
+        stats.append(f" ({scan_ms:.2f}ms)", style=C_DIM)
+    stats.append("   ")
     if state.paused:
-        stats.append("❚❚ PAUSED", style=f"bold {C_BG_TERM} on {C_CRISPY}")
+        stats.append("❚❚ PAUSED", style=f"bold {C_BG_TERM} on {C_PORT_DRIFT}")
     else:
-        stats.append(f"● LIVE {interval:.1f}s", style=f"bold {C_SIZZLING}")
+        stats.append(f"● LIVE {interval:.1f}s", style=f"bold {C_LOCKED}")
 
     return Panel(
         Group(nav, stats),
-        title=f"[bold {C_CYAN}]BEACON // OUTBOUND PROCESS RADAR[/]",
+        title=f"[bold {C_CYAN}]BEACON // OUTBOUND PROCESS TELEMETRY[/]",
         title_align="left",
         box=box.SQUARE,
         border_style=C_BORDER_BRIGHT,
@@ -186,8 +205,8 @@ def _build_filter_bar(state: TuiState) -> Panel:
 
     filters = Text()
     filters.append("FILTER [F]: ", style=C_DIM)
-    for level in ROAST_ORDER:
-        if state.roast_filter == level:
+    for level in SIGNAL_ORDER:
+        if state.signal_filter == level:
             filters.append(f" {level} ", style=f"bold {C_TEXT} on {C_BG_SEL}")
         else:
             filters.append(f" {level} ", style=C_DIM)
@@ -195,7 +214,9 @@ def _build_filter_bar(state: TuiState) -> Panel:
 
     search = Text()
     if state.search_active:
-        search.append(f" / {state.search_query}▌ ", style=f"bold {C_CRISPY} on {C_BG_SEL}")
+        search.append(
+            f" / {state.search_query}▌ ", style=f"bold {C_PORT_DRIFT} on {C_BG_SEL}"
+        )
     elif state.search_query:
         search.append(f" / {state.search_query} ", style=f"bold {C_CYAN} on {C_BG_SEL}")
     else:
@@ -260,7 +281,7 @@ def _build_live_table(rows: list[dict], state: TuiState, max_rows: int) -> Panel
         ("REMOTE TARGET", {"ratio": 4, "no_wrap": True, "overflow": "ellipsis"}),
         ("SOCKETS", {"justify": "center", "width": 9, "no_wrap": True}),
         ("STATE", {"width": 13, "no_wrap": True}),
-        ("ROAST", {"width": 13, "no_wrap": True}),
+        ("SIGNAL", {"width": 14, "no_wrap": True}),
     ]
 
     if not rows:
@@ -281,7 +302,7 @@ def _build_live_table(rows: list[dict], state: TuiState, max_rows: int) -> Panel
                     _target_text(item),
                     Text(f"x{item['count']}", style=C_DIM),
                     Text(item["status"], style=C_DIM),
-                    _roast_badge(item["roast"]),
+                    _signal_badge(item["signal"]),
                 ],
             )
         )
@@ -297,7 +318,7 @@ def _build_history_table(rows: list[dict], state: TuiState, max_rows: int) -> Pa
         ("HITS", {"justify": "right", "width": 7, "no_wrap": True}),
         ("FIRST SEEN (UTC)", {"width": 19, "no_wrap": True}),
         ("LAST SEEN (UTC)", {"width": 19, "no_wrap": True}),
-        ("ROAST", {"width": 13, "no_wrap": True}),
+        ("SIGNAL", {"width": 14, "no_wrap": True}),
     ]
 
     if not rows:
@@ -323,10 +344,10 @@ def _build_history_table(rows: list[dict], state: TuiState, max_rows: int) -> Pa
                     Text("▶", style=f"bold {C_CYAN}") if is_selected else Text(""),
                     Text(row["process"], style=f"bold {C_TEXT}"),
                     _target_text(target_item),
-                    Text(str(row["hit_count"]), style=C_CRISPY),
+                    Text(str(row["hit_count"]), style=C_PORT_DRIFT),
                     Text(row["first_seen"], style=C_DIM),
                     Text(row["last_seen"], style=C_TEXT),
-                    _roast_badge(row["roast_level"]),
+                    _signal_badge(row["signal_level"]),
                 ],
             )
         )
@@ -334,7 +355,9 @@ def _build_history_table(rows: list[dict], state: TuiState, max_rows: int) -> Pa
     return _render_table(cols, rendered, "No matching history records")
 
 
-def _build_whitelist_table(trusted_list: list[str], state: TuiState, max_rows: int) -> Panel:
+def _build_whitelist_table(
+    trusted_list: list[str], state: TuiState, max_rows: int
+) -> Panel:
     cols = [
         ("", {"width": 2, "no_wrap": True}),
         ("#", {"justify": "right", "width": 5, "no_wrap": True}),
@@ -355,8 +378,8 @@ def _build_whitelist_table(trusted_list: list[str], state: TuiState, max_rows: i
                 [
                     Text("▶", style=f"bold {C_CYAN}") if is_selected else Text(""),
                     Text(str(idx + 1), style=C_DIM),
-                    Text(trusted_list[idx], style=f"bold {C_SIZZLING}"),
-                    Text("SIZZLING (80/443/53) · CRISPY (Other)", style=C_RAW),
+                    Text(trusted_list[idx], style=f"bold {C_LOCKED}"),
+                    Text("LOCKED (80/443/53) · PORT-DRIFT (Other)", style=C_STANDBY),
                 ],
             )
         )
@@ -367,7 +390,10 @@ def _build_whitelist_table(trusted_list: list[str], state: TuiState, max_rows: i
 def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel:
     if not selected_item:
         return Panel(
-            Text("No row selected. Use ↑/↓ to highlight a connection and press Enter to inspect.", style=C_DIM),
+            Text(
+                "No row selected. Use ↑/↓ to highlight a connection and press Enter to inspect.",
+                style=C_DIM,
+            ),
             title=f"[bold {C_CYAN}]SOCKET INSPECTOR[/]",
             box=box.SQUARE,
             border_style=C_BORDER_BRIGHT,
@@ -376,13 +402,22 @@ def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel
 
     proc = selected_item.get("process", "Unknown")
     pid = selected_item.get("pid", "-")
-    exe_path = selected_item.get("exe_path") or "Unavailable (insufficient privileges or system process)"
+    exe_path = (
+        selected_item.get("exe_path")
+        or "Unavailable (insufficient privileges or system process)"
+    )
     remote_ip = selected_item.get("remote_ip", "-")
     remote_port = selected_item.get("remote_port", "-")
     hostname = selected_item.get("hostname", remote_ip)
-    provider = selected_item.get("provider") or NetworkMonitor.get_provider(hostname) or "Unidentified"
+    provider = (
+        selected_item.get("provider")
+        or NetworkMonitor.get_provider(hostname)
+        or "Unidentified"
+    )
     local_ports = selected_item.get("local_ports") or []
-    local_ports_str = ", ".join(str(p) for p in local_ports[:8]) if local_ports else "N/A"
+    local_ports_str = (
+        ", ".join(str(p) for p in local_ports[:8]) if local_ports else "N/A"
+    )
     if len(local_ports) > 8:
         local_ports_str += f" (+{len(local_ports) - 8} more)"
     first_seen = selected_item.get("first_seen") or "Current session"
@@ -395,9 +430,11 @@ def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel
     grid.add_column(style=C_TEXT, ratio=1, no_wrap=True, overflow="ellipsis")
 
     policy = (
-        Text.assemble(("TRUSTED", f"bold {C_SIZZLING}"), (" (Press T to untrust)", C_DIM))
+        Text.assemble(("TRUSTED", f"bold {C_LOCKED}"), (" (Press T to untrust)", C_DIM))
         if trusted
-        else Text.assemble(("UNTRUSTED", f"bold {C_BURNT}"), (" (Press T to trust)", C_DIM))
+        else Text.assemble(
+            ("UNTRUSTED", f"bold {C_UNKNOWN}"), (" (Press T to trust)", C_DIM)
+        )
     )
 
     grid.add_row(
@@ -407,7 +444,9 @@ def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel
         policy,
     )
     grid.add_row("Executable:", exe_path, "Provider:", Text(provider, style=C_ACCENT))
-    grid.add_row("Remote:", f"{hostname} ({remote_ip}:{remote_port})", "First Seen:", first_seen)
+    grid.add_row(
+        "Remote:", f"{hostname} ({remote_ip}:{remote_port})", "First Seen:", first_seen
+    )
     grid.add_row(
         "Local Ports:",
         local_ports_str,
@@ -442,15 +481,19 @@ def _build_footer(state: TuiState, total_items: int) -> Group:
         pills.append(f" {key} ", style=f"bold {C_TEXT} on {C_BORDER_BRIGHT}")
         pills.append(f" {desc} ", style=f"{C_DIM} on {C_BG_PANEL}")
 
-    pos = f"[{min(state.selected_idx + 1, total_items)}/{total_items}] " if total_items else "[0/0] "
+    pos = (
+        f"[{min(state.selected_idx + 1, total_items)}/{total_items}] "
+        if total_items
+        else "[0/0] "
+    )
     status = Text()
     status.append(pos, style=f"bold {C_CYAN}")
     if state.flash_message:
-        status.append(state.flash_message, style=f"bold {C_SIZZLING}")
+        status.append(state.flash_message, style=f"bold {C_LOCKED}")
     else:
         status.append(
             "Use ↑/↓ to navigate, Enter to inspect, or '/' to search",
-            style=f"bold {C_SIZZLING}",
+            style=f"bold {C_LOCKED}",
         )
 
     return Group(pills, status)
@@ -464,8 +507,10 @@ def build_dashboard(
     trusted_processes: set[str] | None = None,
     terminal_height: int = 32,
     interval: float = 1.0,
+    engine_name: str = "python",
+    scan_ms: float = 0.0,
 ) -> Group:
-    """Рендерить TUI Beacon у вигляді макета з index.html."""
+    """Renders the Beacon TUI dashboard."""
     active_state = state or TuiState()
     trusted_set = trusted_processes or set()
     trusted_sorted = sorted(trusted_set)
@@ -484,13 +529,19 @@ def build_dashboard(
     if active_state.view == "history":
         visible_rows = filter_history(history_records or [], active_state)
         total_items = len(visible_rows)
-        active_state.selected_idx = max(0, min(active_state.selected_idx, max(0, total_items - 1)))
+        active_state.selected_idx = max(
+            0, min(active_state.selected_idx, max(0, total_items - 1))
+        )
         body_panel = _build_history_table(visible_rows, active_state, max_rows)
-        selected_item = visible_rows[active_state.selected_idx] if visible_rows else None
+        selected_item = (
+            visible_rows[active_state.selected_idx] if visible_rows else None
+        )
     elif active_state.view == "whitelist":
         visible_whitelist = filter_whitelist(trusted_sorted, active_state)
         total_items = len(visible_whitelist)
-        active_state.selected_idx = max(0, min(active_state.selected_idx, max(0, total_items - 1)))
+        active_state.selected_idx = max(
+            0, min(active_state.selected_idx, max(0, total_items - 1))
+        )
         subtitle = Text(
             "~/.beacon/whitelist.json — Press T or click to remove process from trusted list",
             style=C_DIM,
@@ -500,12 +551,22 @@ def build_dashboard(
     else:
         visible_rows = filter_connections(connections, active_state)
         total_items = len(visible_rows)
-        active_state.selected_idx = max(0, min(active_state.selected_idx, max(0, total_items - 1)))
+        active_state.selected_idx = max(
+            0, min(active_state.selected_idx, max(0, total_items - 1))
+        )
         body_panel = _build_live_table(visible_rows, active_state, max_rows)
-        selected_item = visible_rows[active_state.selected_idx] if visible_rows else None
+        selected_item = (
+            visible_rows[active_state.selected_idx] if visible_rows else None
+        )
 
     renderables = [
-        _build_header_panel(connections, active_state, interval=interval),
+        _build_header_panel(
+            connections,
+            active_state,
+            interval=interval,
+            engine_name=engine_name,
+            scan_ms=scan_ms,
+        ),
         _build_filter_bar(active_state),
     ]
     if subtitle is not None:
@@ -520,7 +581,9 @@ def build_dashboard(
 
 def print_history_table(records: list[dict], console: Console) -> None:
     if not records:
-        console.print("[yellow]No connection history found yet. Run `beacon` first to collect telemetry.[/]")
+        console.print(
+            "[yellow]No connection history found yet. Run `beacon` first to collect telemetry.[/]"
+        )
         return
 
     table = Table(
@@ -529,12 +592,18 @@ def print_history_table(records: list[dict], console: Console) -> None:
         header_style=f"bold {C_CYAN}",
     )
 
-    table.add_column("Process", style=f"bold {C_TEXT}", no_wrap=True, overflow="ellipsis")
-    table.add_column("Remote Target", style=C_CYAN, ratio=1, no_wrap=True, overflow="ellipsis")
-    table.add_column("Hits", justify="right", style=C_CRISPY, min_width=5, no_wrap=True)
+    table.add_column(
+        "Process", style=f"bold {C_TEXT}", no_wrap=True, overflow="ellipsis"
+    )
+    table.add_column(
+        "Remote Target", style=C_CYAN, ratio=1, no_wrap=True, overflow="ellipsis"
+    )
+    table.add_column(
+        "Hits", justify="right", style=C_PORT_DRIFT, min_width=5, no_wrap=True
+    )
     table.add_column("First Seen", style=C_DIM, min_width=19, no_wrap=True)
     table.add_column("Last Seen", min_width=19, no_wrap=True)
-    table.add_column("Roast Level", min_width=14, no_wrap=True)
+    table.add_column("Signal", min_width=14, no_wrap=True)
 
     for row in records:
         provider_name = NetworkMonitor.get_provider(row["hostname"])
@@ -550,7 +619,7 @@ def print_history_table(records: list[dict], console: Console) -> None:
             str(row["hit_count"]),
             row["first_seen"],
             row["last_seen"],
-            _roast_badge(row["roast_level"]),
+            _signal_badge(row["signal_level"]),
         )
 
     console.print(table)

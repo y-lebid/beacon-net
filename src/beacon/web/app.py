@@ -66,13 +66,14 @@ def _get_provider(hostname: str) -> str | None:
 class TelemetryBroadcaster:
     MAX_CLIENTS = 32
 
-    def __init__(self, interval: float = 1.0) -> None:
+    def __init__(self, interval: float = 1.0, engine: str = "auto") -> None:
         self.interval = max(0.5, interval)
+        self.engine = engine
         self.clients: set[WebSocket] = set()
         self.history_series: deque[int] = deque(maxlen=30)
         self.latest_snapshot: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
-        self.monitor: NetworkMonitor | None = None
+        self.monitor: Any = None
         self.history_db: ConnectionHistoryDB | None = None
         self.monitor_error: str | None = None
 
@@ -87,7 +88,7 @@ class TelemetryBroadcaster:
             try:
                 from beacon.monitor import NetworkMonitor
 
-                self.monitor = NetworkMonitor(_load_whitelist())
+                self.monitor = NetworkMonitor(_load_whitelist(), engine=self.engine)
                 self.monitor_error = None
             except Exception as exc:
                 LOGGER.exception("Could not initialize network monitor")
@@ -114,12 +115,13 @@ class TelemetryBroadcaster:
     def _error_message(error: Exception) -> str:
         return f"{type(error).__name__}: {error}"[:240]
 
-    @staticmethod
-    def _empty_snapshot(error: str) -> dict[str, Any]:
+    def _empty_snapshot(self, error: str) -> dict[str, Any]:
         return {
             "timestamp": time.time(),
+            "engine": self.monitor.engine_name if self.monitor else self.engine,
+            "scan_ms": 0.0,
             "total_sockets": 0,
-            "counts": {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0},
+            "counts": {"UNKNOWN": 0, "PORT-DRIFT": 0, "LOCKED": 0, "STANDBY": 0},
             "new_targets": 0,
             "top_processes": [],
             "connections": [],
@@ -172,20 +174,22 @@ class TelemetryBroadcaster:
             }
             for connection in connections
         ]
-        priority = {"BURNT": 0, "CRISPY": 1, "SIZZLING": 2, "RAW": 3}
+        priority = {"UNKNOWN": 0, "PORT-DRIFT": 1, "LOCKED": 2, "STANDBY": 3}
         rows.sort(
             key=lambda row: (
                 0 if row["is_new"] else 1,
-                priority.get(row["roast"], 9),
+                priority.get(row["signal"], 9),
                 -row["sockets"],
                 row["process"].lower(),
             )
         )
 
-        counts = {"BURNT": 0, "CRISPY": 0, "SIZZLING": 0, "RAW": 0}
+        counts = {"UNKNOWN": 0, "PORT-DRIFT": 0, "LOCKED": 0, "STANDBY": 0}
         process_totals: dict[str, int] = {}
         for row in rows:
-            counts[row["roast"]] += row["sockets"]
+            sig = row["signal"]
+            if sig in counts:
+                counts[sig] += row["sockets"]
             process_totals[row["process"]] = (
                 process_totals.get(row["process"], 0) + row["sockets"]
             )
@@ -195,6 +199,8 @@ class TelemetryBroadcaster:
 
         return {
             "timestamp": time.time(),
+            "engine": monitor.engine_name,
+            "scan_ms": round(monitor.last_scan_ms, 2),
             "total_sockets": sum(counts.values()),
             "counts": counts,
             "new_targets": sum(1 for row in rows if row["is_new"]),
@@ -233,9 +239,13 @@ class TelemetryBroadcaster:
             await asyncio.sleep(self.interval)
 
 
-def create_app(session_token: str | None = None, interval: float = 1.0) -> FastAPI:
+def create_app(
+    session_token: str | None = None,
+    interval: float = 1.0,
+    engine: str = "auto",
+) -> FastAPI:
     """Create and configure the local Beacon FastAPI application."""
-    broadcaster = TelemetryBroadcaster(interval=interval)
+    broadcaster = TelemetryBroadcaster(interval=interval, engine=engine)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -652,12 +662,13 @@ def run_web_dashboard(
     interval: float = 1.0,
     port: int = 8765,
     open_browser: bool = True,
+    engine: str = "auto",
 ) -> None:
     """Start the local Uvicorn server bound strictly to 127.0.0.1."""
     import uvicorn
 
     token = secrets.token_urlsafe(32)
-    app = create_app(session_token=token, interval=interval)
+    app = create_app(session_token=token, interval=interval, engine=engine)
     url = f"http://127.0.0.1:{port}"
 
     if open_browser:

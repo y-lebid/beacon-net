@@ -1,14 +1,15 @@
-from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import json
 import subprocess
 import sys
 import time
-import psutil
+from concurrent.futures import ThreadPoolExecutor
+
+from beacon.engines import ScanEngine, get_engine
 
 
 class NetworkMonitor:
-    """Collects active outbound sockets, resolves PTR records, and scores risk."""
+    """Collects active outbound sockets, resolves PTR records, and classifies signals."""
 
     DNS_LOOKUP_TIMEOUT = 3.0
     DNS_SUCCESS_TTL = 3600.0
@@ -17,20 +18,43 @@ class NetworkMonitor:
     MAX_DNS_CACHE_ENTRIES = 4096
     PROVIDER_DOMAINS = {
         "Google": (
-            "1e100.net", "google.com", "googleusercontent.com", "googleapis.com",
-            "googlevideo.com", "gvt1.com",
+            "1e100.net",
+            "google.com",
+            "googleusercontent.com",
+            "googleapis.com",
+            "googlevideo.com",
+            "gvt1.com",
         ),
         "Cloudflare": (
-            "cloudflare.com", "cloudflare-dns.com", "cloudflare.net", "one.one.one.one",
+            "cloudflare.com",
+            "cloudflare-dns.com",
+            "cloudflare.net",
+            "one.one.one.one",
         ),
         "Discord": (
-            "discord.com", "discord.gg", "discord.media", "discordapp.com",
-            "discordapp.net", "discordapp.io", "discordcdn.com",
+            "discord.com",
+            "discord.gg",
+            "discord.media",
+            "discordapp.com",
+            "discordapp.net",
+            "discordapp.io",
+            "discordcdn.com",
         ),
         "Microsoft": (
-            "microsoft.com", "microsoftonline.com", "microsoftonline-p.com", "windows.net",
-            "azure.com", "azure.net", "azureedge.net", "office.com", "office365.com",
-            "outlook.com", "live.com", "msedge.net", "msftconnecttest.com", "msftncsi.com",
+            "microsoft.com",
+            "microsoftonline.com",
+            "microsoftonline-p.com",
+            "windows.net",
+            "azure.com",
+            "azure.net",
+            "azureedge.net",
+            "office.com",
+            "office365.com",
+            "outlook.com",
+            "live.com",
+            "msedge.net",
+            "msftconnecttest.com",
+            "msftncsi.com",
         ),
     }
 
@@ -39,13 +63,22 @@ class NetworkMonitor:
         trusted_processes: set[str] | None = None,
         max_dns_workers: int = 4,
         resolve_dns: bool = True,
+        engine: str | ScanEngine = "auto",
     ):
         self.set_trusted_processes(trusted_processes or set())
         self.resolve_dns = resolve_dns
+        self.engine: ScanEngine = (
+            get_engine(engine) if isinstance(engine, str) else engine
+        )
+        self.last_scan_ms: float = 0.0
         self._dns_cache: dict[str, str] = {}
         self._dns_cache_expiry: dict[str, float] = {}
         self._pending_lookups: set[str] = set()
         self._executor = ThreadPoolExecutor(max_workers=max_dns_workers)
+
+    @property
+    def engine_name(self) -> str:
+        return self.engine.name
 
     def set_trusted_processes(self, trusted_processes: set[str]) -> None:
         """Replace the trusted process names used by subsequent scans."""
@@ -58,8 +91,6 @@ class NetworkMonitor:
 
     def _resolve_worker(self, ip: str) -> None:
         try:
-            # Run libc's potentially unbounded resolver in a child process. This
-            # keeps executor threads bounded and lets shutdown finish promptly.
             result = subprocess.run(
                 self._dns_helper_command(ip),
                 check=True,
@@ -100,7 +131,10 @@ class NetworkMonitor:
                 return self._dns_cache[ip]
         self._dns_cache.pop(ip, None)
         self._dns_cache_expiry.pop(ip, None)
-        if ip not in self._pending_lookups and len(self._pending_lookups) < self.MAX_PENDING_DNS_LOOKUPS:
+        if (
+            ip not in self._pending_lookups
+            and len(self._pending_lookups) < self.MAX_PENDING_DNS_LOOKUPS
+        ):
             self._pending_lookups.add(ip)
             self._executor.submit(self._resolve_worker, ip)
         return ip
@@ -110,7 +144,10 @@ class NetworkMonitor:
         """Infer a known provider from a resolved reverse-DNS name."""
         hostname = hostname.rstrip(".").lower()
         for provider, domains in cls.PROVIDER_DOMAINS.items():
-            if any(hostname == domain or hostname.endswith(f".{domain}") for domain in domains):
+            if any(
+                hostname == domain or hostname.endswith(f".{domain}")
+                for domain in domains
+            ):
                 return provider
         return None
 
@@ -121,14 +158,14 @@ class NetworkMonitor:
         except ValueError:
             return True
 
-    def get_roast_level(self, process_name: str, port: int, status: str) -> str:
+    def get_signal_level(self, process_name: str, port: int, status: str) -> str:
         if status != "ESTABLISHED":
-            return "RAW"
+            return "STANDBY"
         if process_name.lower() not in self.trusted_processes:
-            return "BURNT"
+            return "UNKNOWN"
         if port not in (80, 443, 53):
-            return "CRISPY"
-        return "SIZZLING"
+            return "PORT-DRIFT"
+        return "LOCKED"
 
     def scan(
         self,
@@ -139,65 +176,48 @@ class NetworkMonitor:
         if whitelist is not None:
             self.set_trusted_processes(whitelist)
         grouped: dict[tuple, dict] = {}
-        process_cache: dict[int, tuple[str, str]] = {}
 
-        try:
-            connections = psutil.net_connections(kind="inet")
-        except (psutil.AccessDenied, PermissionError):
-            connections = []
+        t0 = time.perf_counter()
+        raw_sockets = self.engine.scan_sockets()
+        self.last_scan_ms = (time.perf_counter() - t0) * 1000.0
 
-        for conn in connections:
-            # Skip closed lingering sockets (usually owned by PID 0) and listening ports
-            if not conn.raddr or conn.status == "TIME_WAIT":
-                continue
-            status = conn.status or "UNKNOWN"
-
-            if self.is_non_public_ip(conn.raddr.ip):
+        for sock in raw_sockets:
+            if sock.status == "TIME_WAIT" or self.is_non_public_ip(sock.remote_ip):
                 continue
 
-            pid = conn.pid or 0
-            proc_name = "System / Unknown"
-            exe_path = ""
-
-            if pid and pid not in process_cache:
-                try:
-                    process = psutil.Process(pid)
-                    proc_name = process.name()
-                    try:
-                        candidate_path = process.exe()
-                        exe_path = candidate_path if isinstance(candidate_path, str) else ""
-                    except psutil.Error:
-                        pass
-                except psutil.Error:
-                    proc_name = f"Restricted (PID {pid})"
-                process_cache[pid] = (proc_name, exe_path)
-            elif pid:
-                proc_name, exe_path = process_cache[pid]
-
-            remote_ip = conn.raddr.ip
-            remote_port = conn.raddr.port
-            local_port = conn.laddr.port if conn.laddr else None
-            hostname = self.get_hostname(remote_ip)
+            hostname = self.get_hostname(sock.remote_ip)
             provider = self.get_provider(hostname)
 
-            # Prevent table flooding from multi-socket apps like browsers
-            key = (pid, proc_name, remote_ip, remote_port, status)
+            key = (
+                sock.pid,
+                sock.process,
+                sock.remote_ip,
+                sock.remote_port,
+                sock.status,
+            )
             if key in grouped:
                 grouped[key]["count"] += 1
-                if local_port is not None and local_port not in grouped[key]["local_ports"]:
-                    grouped[key]["local_ports"].append(local_port)
+                if (
+                    sock.local_port is not None
+                    and sock.local_port not in grouped[key]["local_ports"]
+                ):
+                    grouped[key]["local_ports"].append(sock.local_port)
             else:
                 grouped[key] = {
-                    "pid": pid,
-                    "process": proc_name,
-                    "exe_path": exe_path,
-                    "remote_ip": remote_ip,
+                    "pid": sock.pid,
+                    "process": sock.process,
+                    "exe_path": sock.exe_path,
+                    "remote_ip": sock.remote_ip,
                     "hostname": hostname,
                     "provider": provider,
-                    "remote_port": remote_port,
-                    "local_ports": [local_port] if local_port is not None else [],
-                    "status": status,
-                    "roast": self.get_roast_level(proc_name, remote_port, status),
+                    "remote_port": sock.remote_port,
+                    "local_ports": [sock.local_port]
+                    if sock.local_port is not None
+                    else [],
+                    "status": sock.status,
+                    "signal": self.get_signal_level(
+                        sock.process, sock.remote_port, sock.status
+                    ),
                     "count": 1,
                 }
 
