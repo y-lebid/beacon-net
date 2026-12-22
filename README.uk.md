@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/beacon-banner.png" alt="Beacon — видимість вихідних мережевих з’єднань" width="100%">
+  <img src="assets/beacon-banner.png" alt="Beacon — видимість вихідних мережевих з’єднань" width="100%">
 </p>
 
 <p align="center">Дізнайтеся, до чого підключаються ваші програми.</p>
