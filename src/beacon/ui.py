@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from rich import box
@@ -27,6 +28,8 @@ C_LOCKED = "#3fb950"
 C_STANDBY = "#8b949e"
 C_CYAN = "#39c5cf"
 C_PURPLE = "#bd93f9"
+C_RUST_ACCENT = "#f97316"
+C_RUST_SECONDARY = "#facc15"
 
 SIGNAL_COLORS = {
     "UNKNOWN": C_UNKNOWN,
@@ -49,6 +52,8 @@ class TuiState:
     paused: bool = False
     flash_message: str = ""
     flash_expires_at: float = 0.0
+    engine_transition_from: str = ""
+    engine_transition_started_at: float = 0.0
 
 
 def can_toggle_trust(process_name: str) -> bool:
@@ -128,12 +133,24 @@ def _append_kpi(text: Text, label: str, value: int, color: str) -> None:
     text.append("   ")
 
 
+def _mix_hex(start: str, end: str, progress: float) -> str:
+    start_rgb = tuple(int(start[index : index + 2], 16) for index in (1, 3, 5))
+    end_rgb = tuple(int(end[index : index + 2], 16) for index in (1, 3, 5))
+    mixed = tuple(
+        round(left + (right - left) * progress)
+        for left, right in zip(start_rgb, end_rgb)
+    )
+    return "#" + "".join(f"{channel:02x}" for channel in mixed)
+
+
 def _build_header_panel(
     connections: list[dict],
     state: TuiState,
     interval: float = 1.0,
     engine_name: str = "python",
     scan_ms: float = 0.0,
+    engine_transition_from: str = "",
+    engine_transition_progress: float = 1.0,
 ) -> Panel:
     counts = {"UNKNOWN": 0, "PORT-DRIFT": 0, "LOCKED": 0, "STANDBY": 0}
     total_sockets = 0
@@ -144,9 +161,21 @@ def _build_header_panel(
         if signal in counts:
             counts[signal] += sockets
 
+    engine_accent = C_RUST_ACCENT if engine_name == "rust" else C_ACCENT
+    engine_secondary = C_RUST_SECONDARY if engine_name == "rust" else C_CYAN
+    if engine_transition_from and engine_transition_progress < 1.0:
+        old_accent = C_RUST_ACCENT if engine_transition_from == "rust" else C_ACCENT
+        old_secondary = (
+            C_RUST_SECONDARY if engine_transition_from == "rust" else C_CYAN
+        )
+        progress = max(0.0, min(1.0, engine_transition_progress))
+        progress = 0.5 - 0.5 * math.cos(progress * math.pi)
+        engine_accent = _mix_hex(old_accent, engine_accent, progress)
+        engine_secondary = _mix_hex(old_secondary, engine_secondary, progress)
+
     brand = Text()
-    brand.append("BEACON ", style=f"bold {C_ACCENT}")
-    brand.append(f" v{__version__} ", style=f"bold {C_BG_TERM} on {C_CYAN}")
+    brand.append("BEACON ", style=f"bold {engine_accent}")
+    brand.append(f" v{__version__} ", style=f"bold {C_BG_TERM} on {engine_secondary}")
 
     tabs = [
         ("live", "1", "LIVE RADAR"),
@@ -156,12 +185,12 @@ def _build_header_panel(
     tab_panels = []
     for view_id, num, label in tabs:
         is_active = state.view == view_id
-        color = C_CYAN if is_active else C_DIM
+        color = engine_secondary if is_active else C_DIM
         tab_panels.append(
             Panel(
                 Text(f"[{num}] {label}", style=f"bold {color}" if is_active else color),
                 box=box.SQUARE,
-                border_style=C_CYAN if is_active else C_BORDER_DIM,
+                border_style=engine_secondary if is_active else C_BORDER_DIM,
                 padding=(0, 1),
                 expand=False,
             )
@@ -179,7 +208,7 @@ def _build_header_panel(
     _append_kpi(stats, "PORT-DRIFT", counts["PORT-DRIFT"], C_PORT_DRIFT)
     _append_kpi(stats, "LOCKED", counts["LOCKED"], C_LOCKED)
     _append_kpi(stats, "STANDBY", counts["STANDBY"], C_STANDBY)
-    stats.append(f"ENGINE: {engine_name.upper()}", style=f"bold {C_ACCENT}")
+    stats.append(f"ENGINE: {engine_name.upper()}", style=f"bold {engine_accent}")
     if scan_ms > 0:
         stats.append(f" ({scan_ms:.2f}ms)", style=C_DIM)
     stats.append("   ")
@@ -190,7 +219,7 @@ def _build_header_panel(
 
     return Panel(
         Group(nav, stats),
-        title=f"[bold {C_CYAN}]BEACON // OUTBOUND PROCESS TELEMETRY[/]",
+        title=f"[bold {engine_secondary}]BEACON // OUTBOUND PROCESS TELEMETRY[/]",
         title_align="left",
         box=box.SQUARE,
         border_style=C_BORDER_BRIGHT,
@@ -492,7 +521,7 @@ def _build_footer(state: TuiState, total_items: int) -> Group:
         status.append(state.flash_message, style=f"bold {C_LOCKED}")
     else:
         status.append(
-            "Use ↑/↓ to navigate, Enter to inspect, or '/' to search",
+            "Use ↑/↓ to navigate, E to switch engine, Enter to inspect, or '/' to search",
             style=f"bold {C_LOCKED}",
         )
 
@@ -509,6 +538,8 @@ def build_dashboard(
     interval: float = 1.0,
     engine_name: str = "python",
     scan_ms: float = 0.0,
+    engine_transition_from: str = "",
+    engine_transition_progress: float = 1.0,
 ) -> Group:
     """Renders the Beacon TUI dashboard."""
     active_state = state or TuiState()
@@ -566,6 +597,8 @@ def build_dashboard(
             interval=interval,
             engine_name=engine_name,
             scan_ms=scan_ms,
+            engine_transition_from=engine_transition_from,
+            engine_transition_progress=engine_transition_progress,
         ),
         _build_filter_bar(active_state),
     ]

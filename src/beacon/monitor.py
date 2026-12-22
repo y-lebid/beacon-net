@@ -80,6 +80,11 @@ class NetworkMonitor:
     def engine_name(self) -> str:
         return self.engine.name
 
+    def set_engine(self, engine: str | ScanEngine) -> None:
+        """Switch the scanner used by subsequent scans."""
+        replacement = get_engine(engine) if isinstance(engine, str) else engine
+        self.engine = replacement
+
     def set_trusted_processes(self, trusted_processes: set[str]) -> None:
         """Replace the trusted process names used by subsequent scans."""
         self.trusted_processes = {

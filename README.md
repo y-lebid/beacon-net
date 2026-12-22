@@ -1,90 +1,71 @@
-<p align="center">
+<h1 align="center">
   <img src="assets/beacon-banner.png" alt="Beacon — outbound network visibility" width="100%">
+</h1>
+
+<p align="center">
+  <a href="#download"><b>Download</b></a>
+  &nbsp;·&nbsp;
+  <a href="#engine-switch">Engine switch</a>
+  &nbsp;·&nbsp;
+  <a href="#benchmark">Benchmark</a>
+  &nbsp;·&nbsp;
+  <a href="#desktop-application">Desktop app</a>
+  &nbsp;·&nbsp;
+  <a href="#build">Build</a>
+  &nbsp;·&nbsp;
+  <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">See what your applications connect to.</p>
 
-<p align="center">
-  <a href="README.uk.md">Українська</a> · Python and Rust · Windows and Linux
-</p>
+Beacon is a local network visibility tool. Its terminal app shows outbound connections by process, destination, port, and connection state.
 
----
+## Download
 
-Beacon is a local network visibility tool. It shows outbound connections by process, destination, port, and connection state, with a terminal interface designed for quick inspection.
-
-## Project direction
-
-Beacon 2.2 is being shaped around two distinct ways to use the project:
-
-| Product | Direction |
-| --- | --- |
-| **Terminal package** | Install with `pip`. Python provides the CLI and shared monitoring logic; users can choose the Python or Rust scanning engine when the Rust extension is available. |
-| **Desktop application** | A separate Rust application with its own visual design, distributed as a regular installer or a portable build. It is intended to run without a separately installed runtime or third-party libraries. |
-
-The desktop application and its distribution are planned work. The repository currently contains the terminal application and native Rust scanner sources; the standalone desktop app is not yet available.
-
-## How the terminal app is organized
-
-```mermaid
-flowchart LR
-    User[User] --> CLI[Beacon terminal CLI]
-    CLI --> Select{Select scanner engine}
-    Select -->|Python| Py[Python scanner]
-    Select -->|Rust, when built| Rs[Rust native scanner]
-    Py --> Core[Shared monitoring and signal classification]
-    Rs --> Core
-    Core --> View[Terminal view]
-    Core --> History[Local connection history]
-```
-
-The Rust scanner is an optional native extension. If it is not installed, `--engine auto` uses Python. Requesting `--engine rust` without the extension reports an error.
-
-## Install
+Install the terminal package from PyPI:
 
 ```console
 python -m pip install beacon-net
-```
-
-Run the interactive terminal interface:
-
-```console
 beacon
 ```
 
-Select an engine explicitly:
+Choose a scanner when starting Beacon:
 
 ```console
 beacon --engine python
 beacon --engine rust
 ```
 
-`auto` is the default. It prefers the Rust extension when available and otherwise uses Python. The PyPI package currently provides the Python engine; Rust engine availability depends on installing a compatible native extension.
+`auto` is the default. It selects Rust when the native extension is installed and otherwise uses Python. The PyPI package currently includes the Python engine; Rust availability depends on installing a compatible extension.
 
-Useful commands:
+## Engine switch
 
-```console
-beacon --help
-beacon --version
-beacon --history
-beacon --trust ExampleApp.exe
-```
+Press `E` in the live terminal view to switch between Python and Rust during a session. Beacon scans immediately with the selected engine. Rust must be available as a native extension.
 
-The live terminal view supports connection search, signal filters, process trust controls, and a local history view. Use the on-screen key hints to navigate.
+![Beacon terminal switching between Python and Rust engines; IP addresses are hidden](assets/engine-switch-python-rust.gif)
+
+## Benchmark
+
+On one Windows machine, `NetworkMonitor.scan()` was measured over 30 alternating runs per engine after one warm-up scan, with reverse DNS disabled. Both engines returned the same 25 rows. Median scan time was **1.705 ms for Python** and **0.963 ms for Rust** (1.77× faster in this local sample). Results vary with the machine and current socket load.
+
+![Local Beacon scan benchmark: Python 1.705 ms, Rust 0.963 ms median](assets/engine-benchmark.png)
+
+## Desktop application
+
+Beacon is moving toward two separate products. The terminal package uses Python with selectable Python and Rust scanner engines. A separate desktop application is planned in Rust, with its own visual design and regular installer or portable distribution. It is not available yet.
 
 ## Local data
 
-Beacon stores its trust list and connection history under `~/.beacon` (on Windows, `%USERPROFILE%\.beacon`). The scanner observes local socket metadata; it does not block network traffic.
+The trust list and connection history are stored under `~/.beacon` (on Windows, `%USERPROFILE%\.beacon`). Beacon observes socket metadata; it does not block network traffic. Signal labels are visibility hints, not malware verdicts.
 
-Signal labels are visibility hints based on process trust, destination port, and connection state. They are not malware verdicts.
-
-## Development
+## Build
 
 ```console
 python -m pip install -e ".[dev]"
 ```
 
-The native scanner sources are in [`native/rust`](native/rust). Build details and supported platform behavior are documented alongside the Rust crate.
+Native Rust scanner sources are in [`native/rust`](native/rust). For available CLI options, run `beacon --help`.
 
 ## License
 
-Beacon is distributed under the MIT License. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

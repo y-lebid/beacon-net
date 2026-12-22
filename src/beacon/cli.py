@@ -31,6 +31,7 @@ from beacon.ui import (
 
 UI_POLL_INTERVAL = 0.04  # 25 FPS input polling loop
 FLASH_DURATION = 2.5
+ENGINE_TRANSITION_DURATION = 0.36
 DEFAULT_INTERVAL = 1.0
 MIN_INTERVAL = 0.2
 MAX_INTERVAL = 60.0
@@ -177,6 +178,7 @@ def _handle_key(
     history_records: list[dict],
     whitelist: set[str],
     now: float,
+    monitor: NetworkMonitor | None = None,
 ) -> tuple[bool, bool, bool]:
     """
     Handles a single keypress.
@@ -202,6 +204,19 @@ def _handle_key(
 
     if upper == "Q":
         return True, False, False
+
+    if upper == "E" and monitor is not None:
+        target_engine = "rust" if monitor.engine_name == "python" else "python"
+        previous_engine = monitor.engine_name
+        try:
+            monitor.set_engine(target_engine)
+        except RuntimeError as exc:
+            _set_flash(state, str(exc), now)
+        else:
+            _set_flash(state, f"Scanner engine: {monitor.engine_name}", now)
+            state.engine_transition_from = previous_engine
+            state.engine_transition_started_at = now
+        return False, True, False
 
     if key == "ESC":
         if state.inspector_open:
@@ -367,6 +382,8 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     interval=args.interval,
                     engine_name=monitor.engine_name,
                     scan_ms=monitor.last_scan_ms,
+                    engine_transition_from=state.engine_transition_from,
+                    engine_transition_progress=1.0,
                 ),
                 console=console,
                 auto_refresh=False,
@@ -385,6 +402,17 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
             while True:
                 now = time.monotonic()
                 dirty = False
+                if state.engine_transition_started_at:
+                    transition_progress = min(
+                        1.0,
+                        (now - state.engine_transition_started_at)
+                        / ENGINE_TRANSITION_DURATION,
+                    )
+                    dirty = True
+                    if transition_progress >= 1.0:
+                        state.engine_transition_started_at = 0.0
+                else:
+                    transition_progress = 1.0
 
                 if state.flash_message and now >= state.flash_expires_at:
                     state.flash_message = ""
@@ -394,6 +422,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     key = reader.poll()
                     if key is None:
                         break
+                    engine_before = monitor.engine_name
                     should_quit, changed, reload_hist = _handle_key(
                         key,
                         state,
@@ -401,6 +430,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                         history_records,
                         whitelist,
                         now,
+                        monitor=monitor,
                     )
                     if should_quit:
                         return 0
@@ -408,6 +438,9 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                         history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
                     if changed:
                         dirty = True
+                    if monitor.engine_name != engine_before:
+                        last_scan_at = now - args.interval
+                        transition_progress = 0.0
 
                 if not state.paused and (now - last_scan_at) >= args.interval:
                     whitelist = load_whitelist()
@@ -438,6 +471,8 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                             interval=args.interval,
                             engine_name=monitor.engine_name,
                             scan_ms=monitor.last_scan_ms,
+                            engine_transition_from=state.engine_transition_from,
+                            engine_transition_progress=transition_progress,
                         ),
                         refresh=True,
                     )
