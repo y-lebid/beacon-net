@@ -1,3 +1,4 @@
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
 
 #[cfg(target_os = "linux")]
@@ -33,6 +34,22 @@ pub fn tcp_state_name(state: u32) -> &'static str {
     }
 }
 
+pub fn scan_tcp_sockets() -> Vec<RawSocketRecord> {
+    #[cfg(windows)]
+    {
+        windows::collect_tcp_sockets()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::collect_tcp_sockets()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(feature = "python")]
 #[pyfunction]
 fn engine_info() -> &'static str {
     #[cfg(windows)]
@@ -49,22 +66,12 @@ fn engine_info() -> &'static str {
     }
 }
 
+#[cfg(feature = "python")]
 #[pyfunction]
-fn scan_raw(py: Python<'_>) -> PyResult<Vec<(u32, String, String, u16, String, u16, &'static str)>> {
-    let records = py.detach(|| {
-        #[cfg(windows)]
-        {
-            windows::collect_tcp_sockets()
-        }
-        #[cfg(target_os = "linux")]
-        {
-            linux::collect_tcp_sockets()
-        }
-        #[cfg(not(any(windows, target_os = "linux")))]
-        {
-            Vec::new()
-        }
-    });
+fn scan_raw(
+    py: Python<'_>,
+) -> PyResult<Vec<(u32, String, String, u16, String, u16, &'static str)>> {
+    let records = py.detach(scan_tcp_sockets);
 
     Ok(records
         .into_iter()
@@ -82,6 +89,7 @@ fn scan_raw(py: Python<'_>) -> PyResult<Vec<(u32, String, String, u16, String, u
         .collect())
 }
 
+#[cfg(feature = "python")]
 #[pymodule]
 fn _native_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scan_raw, m)?)?;

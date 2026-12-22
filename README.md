@@ -7,8 +7,6 @@
   &nbsp;·&nbsp;
   <a href="#engine-switch">Engine switch</a>
   &nbsp;·&nbsp;
-  <a href="#benchmark">Benchmark</a>
-  &nbsp;·&nbsp;
   <a href="#desktop-application">Desktop app</a>
   &nbsp;·&nbsp;
   <a href="#build">Build</a>
@@ -44,15 +42,21 @@ Press `E` in the live terminal view to switch between Python and Rust during a s
 
 ![Beacon terminal switching between Python and Rust engines; IP addresses are hidden](assets/engine-switch-python-rust.gif)
 
-## Benchmark
-
-On one Windows machine, `NetworkMonitor.scan()` was measured over 30 alternating runs per engine after one warm-up scan, with reverse DNS disabled. Both engines returned the same 25 rows. Median scan time was **1.705 ms for Python** and **0.963 ms for Rust** (1.77× faster in this local sample). Results vary with the machine and current socket load.
-
-![Local Beacon scan benchmark: Python 1.705 ms, Rust 0.963 ms median](assets/engine-benchmark.png)
-
 ## Desktop application
 
-Beacon is moving toward two separate products. The terminal package uses Python with selectable Python and Rust scanner engines. A separate desktop application is planned in Rust, with its own visual design and regular installer or portable distribution. It is not available yet.
+Beacon Desktop is a separate native application with a React interface inside Tauri 2. Socket scanning, classification, trust storage, and SQLite history run in Rust. The terminal package remains a separate Python application.
+
+![Beacon Desktop live radar and connection inspector](assets/desktop.jpg)
+
+To run the desktop app locally, install Node.js LTS, Rust, and the Windows WebView2 runtime, then run:
+
+```console
+cd desktop
+npm install
+npm run tauri dev
+```
+
+The first run downloads the JavaScript and Rust dependencies. Build the Windows executable and installer with `npm run tauri build`. Linux builds produce AppImage and Debian packages. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
 
 ## Local data
 

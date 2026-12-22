@@ -8,10 +8,14 @@ repository = "https://github.com/y-lebid/beacon-net"
 
 [lib]
 name = "_native_rust"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["python"]
+python = ["dep:pyo3"]
 
 [dependencies]
-pyo3 = { version = ">=0.24", features = ["extension-module", "abi3-py310"] }
+pyo3 = { version = ">=0.24", features = ["extension-module", "abi3-py310"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

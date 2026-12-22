@@ -1,0 +1,81 @@
+name: Build Beacon Desktop
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build desktop executable and installer
+        working-directory: desktop
+        run: npm run tauri build -- --bundles nsis
+      - name: Stage Windows release assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release_assets | Out-Null
+          Copy-Item desktop/src-tauri/target/release/beacon-desktop.exe release_assets/Beacon-Desktop-Windows-x64.exe
+          Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Copy-Item -Destination release_assets/Beacon-Desktop-Windows-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beacon-desktop-windows-x64
+          path: release_assets/*
+
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev libfuse2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build desktop Linux packages
+        working-directory: desktop
+        run: npm run tauri build -- --bundles appimage,deb
+      - name: Stage Linux release assets
+        run: |
+          mkdir -p release_assets
+          cp desktop/src-tauri/target/release/bundle/appimage/*.AppImage release_assets/Beacon-Desktop-Linux-x64.AppImage
+          cp desktop/src-tauri/target/release/bundle/deb/*.deb release_assets/Beacon-Desktop-Linux-x64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beacon-desktop-linux-x64
+          path: release_assets/*
+
+  publish:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/*
+          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
+          generate_release_notes: true
