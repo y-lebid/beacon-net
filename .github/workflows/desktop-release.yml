@@ -79,3 +79,4 @@ jobs:
           files: release_assets/*
           prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
           generate_release_notes: true
+          make_latest: false
