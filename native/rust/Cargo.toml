@@ -3,6 +3,8 @@ name = "beacon-native-rust"
 version = "0.1.0"
 edition = "2021"
 description = "Native Rust outbound TCP socket scanner for Beacon"
+license = "MIT"
+repository = "https://github.com/y-lebid/beacon-net"
 
 [lib]
 name = "_native_rust"

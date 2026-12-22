@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77.0"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
 
 [project]
 name = "beacon-net"
@@ -21,6 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
     "Topic :: System :: Networking :: Monitoring",
 ]
 dependencies = ["psutil>=5.9.0", "rich>=13.0.0"]
@@ -35,8 +36,10 @@ Ukrainian-README = "https://github.com/y-lebid/beacon-net/blob/master/README.uk.
 [project.scripts]
 beacon = "beacon.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.maturin]
+manifest-path = "native/rust/Cargo.toml"
+python-source = "src"
+module-name = "beacon._native_rust"
 
 [project.optional-dependencies]
 dev = [
@@ -44,5 +47,3 @@ dev = [
     "build>=1.2",
     "tomli>=2.0; python_version < '3.11'",
 ]
-[tool.setuptools.package-data]
-"beacon.engines" = ["*.so", "*.pyd", "*.pyi"]

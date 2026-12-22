@@ -16,11 +16,11 @@ def get_engine(name: str = "auto") -> ScanEngine:
             from beacon.engines.rust_engine import RustEngine
 
             return RustEngine()
-        except ImportError:
+        except (ImportError, OSError) as exc:
             if choice == "rust":
                 raise RuntimeError(
                     "Rust engine requested, but native module is not built."
-                )
+                ) from exc
 
     return PythonEngine()
 

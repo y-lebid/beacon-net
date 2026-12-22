@@ -78,11 +78,15 @@ def test_run_tui_polls_key_reader_and_quits(monkeypatch):
             pass
 
     class FakeMonitor:
-        def __init__(self, resolve_dns):
-            pass
+        def __init__(self, resolve_dns, engine="auto"):
+            self.engine_name = "python" if engine == "auto" else engine
+            self.last_scan_ms = 0.0
 
         def scan(self, whitelist, limit):
             return []
+
+        def set_engine(self, engine):
+            self.engine_name = engine
 
         def shutdown(self):
             pass

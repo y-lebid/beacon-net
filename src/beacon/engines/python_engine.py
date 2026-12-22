@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import psutil
 
 from beacon.engines.base import RawSocket
@@ -33,6 +35,8 @@ class PythonEngine:
                         exe_path = candidate if isinstance(candidate, str) else ""
                     except psutil.Error:
                         exe_path = ""
+                    if exe_path:
+                        proc_name = Path(exe_path).name or proc_name
                 except psutil.Error:
                     proc_name, exe_path = f"Restricted (PID {pid})", ""
                 process_cache[pid] = (proc_name, exe_path)
