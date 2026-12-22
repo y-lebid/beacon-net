@@ -102,6 +102,7 @@ jobs:
           files: all_assets/*
           prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, '-') }}
           generate_release_notes: true
+          make_latest: false
 
   build-pypi-wheels:
     name: Build PyPI wheel (${{ matrix.os }})

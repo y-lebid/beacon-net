@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "beacon-net"
-version = "2.2.0"
+version = "2.2.1"
 description = "Terminal tool for outbound process network visibility"
 readme = "README.pypi.md"
 requires-python = ">=3.10"

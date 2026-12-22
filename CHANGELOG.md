@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1
+
+- Fixed PyPI project README asset and documentation links.
+
 ## 2.2.0
 
 - Added selectable Python and Rust socket-scanning engines for the terminal application.
