@@ -91,14 +91,47 @@ pub struct MonitorSnapshot {
     pub diff: SnapshotDiff,
 }
 
+fn migrate_connection_history(conn: &mut Connection) -> rusqlite::Result<()> {
+    let cols: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(connection_history)")?;
+        stmt.query_map([], |row| row.get(1))?
+            .collect::<Result<_, _>>()?
+    };
+
+    if cols.iter().any(|c| c == "signal_level") {
+        return Ok(());
+    }
+
+    let tx = conn.transaction()?;
+    if cols.iter().any(|c| c == "roast_level") {
+        tx.execute_batch(
+            "ALTER TABLE connection_history RENAME COLUMN roast_level TO signal_level;
+             UPDATE connection_history SET signal_level = CASE signal_level
+                 WHEN 'BURNT'    THEN 'UNKNOWN'
+                 WHEN 'CRISPY'   THEN 'PORT-DRIFT'
+                 WHEN 'SIZZLING' THEN 'LOCKED'
+                 WHEN 'RAW'      THEN 'STANDBY'
+                 ELSE signal_level
+             END;",
+        )?;
+    } else {
+        tx.execute(
+            "ALTER TABLE connection_history ADD COLUMN signal_level TEXT NOT NULL DEFAULT 'UNKNOWN'",
+            [],
+        )?;
+    }
+    tx.commit()
+}
+
 impl MonitorStore {
     pub fn open() -> Result<Self, String> {
         let root = dirs::home_dir()
             .ok_or("Could not find the user home directory")?
             .join(".beacon");
         fs::create_dir_all(&root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
-        let db = Connection::open(root.join("history.db")).map_err(|e| e.to_string())?;
+        let mut db = Connection::open(root.join("history.db")).map_err(|e| e.to_string())?;
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS connection_history (id INTEGER PRIMARY KEY AUTOINCREMENT, process TEXT NOT NULL, remote_ip TEXT NOT NULL, hostname TEXT NOT NULL, remote_port INTEGER NOT NULL, signal_level TEXT NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 1, UNIQUE(process, remote_ip, remote_port)); CREATE INDEX IF NOT EXISTS idx_history_last_seen ON connection_history(last_seen DESC);").map_err(|e| e.to_string())?;
+        migrate_connection_history(&mut db).map_err(|e| e.to_string())?;
         let trusted = read_trusted(&root.join("whitelist.json"));
         let (scan_tx, scan_rx) = mpsc::channel();
         let mut store = Self {
