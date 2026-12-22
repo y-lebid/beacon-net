@@ -29,8 +29,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release_assets | Out-Null
-          Copy-Item desktop/src-tauri/target/release/beacon-desktop.exe release_assets/Beacon-Desktop-Windows-x64.exe
-          Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Copy-Item -Destination release_assets/Beacon-Desktop-Windows-Setup.exe
+          Copy-Item desktop/target/release/beacon-desktop.exe release_assets/Beacon-Desktop-Windows-x64.exe
+          Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe | Copy-Item -Destination release_assets/Beacon-Desktop-Windows-Setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-desktop-windows-x64
@@ -59,8 +59,8 @@ jobs:
       - name: Stage Linux release assets
         run: |
           mkdir -p release_assets
-          cp desktop/src-tauri/target/release/bundle/appimage/*.AppImage release_assets/Beacon-Desktop-Linux-x64.AppImage
-          cp desktop/src-tauri/target/release/bundle/deb/*.deb release_assets/Beacon-Desktop-Linux-x64.deb
+          cp desktop/target/release/bundle/appimage/*.AppImage release_assets/Beacon-Desktop-Linux-x64.AppImage
+          cp desktop/target/release/bundle/deb/*.deb release_assets/Beacon-Desktop-Linux-x64.deb
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-desktop-linux-x64
