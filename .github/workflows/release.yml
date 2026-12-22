@@ -41,14 +41,17 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install package and PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install ".[web]" pyinstaller
+          pip install . pyinstaller
 
       - name: Build standalone binary
         run: |
-          pyinstaller --onefile --clean --name beacon --collect-submodules rich --collect-all beacon.web --collect-all fastapi --collect-all starlette --collect-all uvicorn --collect-all jinja2 src/beacon/cli.py
+          pyinstaller --onefile --clean --name beacon --collect-submodules rich --hidden-import beacon.engines.rust_engine --hidden-import beacon._native_rust src/beacon/cli.py
 
       - name: Smoke test binary
         run: |
@@ -62,8 +65,6 @@ jobs:
           Copy-Item "dist/${{ matrix.binary_name }}" "release_assets/${{ matrix.artifact_name }}"
           Copy-Item "scripts/beacon.bat" "release_assets/beacon.bat"
           Copy-Item README.md, README.uk.md, CHANGELOG.md, LICENSE "release_assets/"
-          New-Item -ItemType Directory -Force -Path "release_assets/docs"
-          Copy-Item "docs/*" "release_assets/docs/" -Recurse -Force
 
       - name: Package Linux tar.gz archive
         if: ${{ matrix.archive }}
@@ -72,8 +73,6 @@ jobs:
           cp "dist/${{ matrix.binary_name }}" pkg_tmp/beacon
           chmod +x pkg_tmp/beacon
           cp README.md README.uk.md CHANGELOG.md LICENSE pkg_tmp/
-          mkdir -p pkg_tmp/docs
-          cp -r docs/* pkg_tmp/docs/
           (cd pkg_tmp && tar -czvf "../release_assets/${{ matrix.artifact_name }}" .)
 
       - name: Upload build artifacts
@@ -104,9 +103,29 @@ jobs:
           prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, '-') }}
           generate_release_notes: true
 
+  build-pypi-wheels:
+    name: Build PyPI wheel (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native CLI wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          args: --release --out dist --interpreter 3.12
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheel-${{ matrix.os }}
+          path: dist/*.whl
+
   publish-pypi:
     name: Publish package to PyPI
-    needs: build
+    needs: build-pypi-wheels
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -122,13 +141,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build terminal-only sdist and wheel
+      - name: Build terminal-only source distribution
         run: |
           python -m pip install --upgrade pip build
-          python scripts/build_cli_dist.py
+          python -m build --sdist
+
+      - name: Download native wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pypi-wheel-*
+          path: dist
+          merge-multiple: true
 
       - name: Publish CLI package to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/pypi-cli
+          packages-dir: dist
           skip-existing: true

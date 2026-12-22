@@ -15,10 +15,11 @@ from beacon import __version__
 from beacon import config as beacon_config
 from beacon.config import WHITELIST_PATH, add_trusted_process, load_whitelist
 from beacon.database import ConnectionHistoryDB
+from beacon.engines import VALID_ENGINES
 from beacon.monitor import NetworkMonitor
 from beacon.tui_input import KeyReader
 from beacon.ui import (
-    ROAST_ORDER,
+    SIGNAL_ORDER,
     TuiState,
     build_dashboard,
     can_toggle_trust,
@@ -30,12 +31,12 @@ from beacon.ui import (
 
 UI_POLL_INTERVAL = 0.04  # 25 FPS input polling loop
 FLASH_DURATION = 2.5
+ENGINE_TRANSITION_DURATION = 0.36
 DEFAULT_INTERVAL = 1.0
 MIN_INTERVAL = 0.2
 MAX_INTERVAL = 60.0
 DEFAULT_TOP = 100
 DEFAULT_HISTORY_LIMIT = 200
-DEFAULT_WEB_PORT = 8765
 
 
 def positive_float(value: str) -> float:
@@ -62,17 +63,17 @@ def positive_int(value: str) -> int:
     return parsed
 
 
-def valid_port(value: str) -> int:
-    port = positive_int(value)
-    if not (1 <= port <= 65535):
-        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
-    return port
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="beacon",
-        description="Beacon — real-time outbound process network monitor & socket radar.",
+        description="Beacon — deterministic outbound process network telemetry & socket radar.",
+    )
+    parser.add_argument(
+        "-e",
+        "--engine",
+        choices=VALID_ENGINES,
+        default="auto",
+        help="Socket scanning engine backend (default: auto)",
     )
     parser.add_argument(
         "-i",
@@ -96,7 +97,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--suspicious",
         action="store_true",
-        help="Filter --history output to suspicious or untrusted entries",
+        help="Filter --history output to UNKNOWN or PORT-DRIFT entries",
     )
     parser.add_argument(
         "--limit",
@@ -119,17 +120,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
-    )
-    parser.add_argument(
-        "--web",
-        action="store_true",
-        help="Launch the local web dashboard instead of the terminal TUI",
-    )
-    parser.add_argument(
-        "--port",
-        type=valid_port,
-        default=DEFAULT_WEB_PORT,
-        help=f"Port for the local web dashboard (default: {DEFAULT_WEB_PORT})",
     )
     parser.add_argument(
         "--beacon-internal-resolve-ip",
@@ -188,6 +178,7 @@ def _handle_key(
     history_records: list[dict],
     whitelist: set[str],
     now: float,
+    monitor: NetworkMonitor | None = None,
 ) -> tuple[bool, bool, bool]:
     """
     Handles a single keypress.
@@ -213,6 +204,19 @@ def _handle_key(
 
     if upper == "Q":
         return True, False, False
+
+    if upper == "E" and monitor is not None:
+        target_engine = "rust" if monitor.engine_name == "python" else "python"
+        previous_engine = monitor.engine_name
+        try:
+            monitor.set_engine(target_engine)
+        except RuntimeError as exc:
+            _set_flash(state, str(exc), now)
+        else:
+            _set_flash(state, f"Scanner engine: {monitor.engine_name}", now)
+            state.engine_transition_from = previous_engine
+            state.engine_transition_started_at = now
+        return False, True, False
 
     if key == "ESC":
         if state.inspector_open:
@@ -266,10 +270,10 @@ def _handle_key(
         return False, True, next_view == "history"
 
     if upper == "F":
-        next_idx = (ROAST_ORDER.index(state.roast_filter) + 1) % len(ROAST_ORDER)
-        state.roast_filter = ROAST_ORDER[next_idx]
+        next_idx = (SIGNAL_ORDER.index(state.signal_filter) + 1) % len(SIGNAL_ORDER)
+        state.signal_filter = SIGNAL_ORDER[next_idx]
         state.selected_idx = 0
-        _set_flash(state, f"Filter: {state.roast_filter}", now)
+        _set_flash(state, f"Filter: {state.signal_filter}", now)
         return False, True, False
 
     if key == "/":
@@ -321,7 +325,7 @@ def _render_signature(
                 c["hostname"],
                 c["count"],
                 c["status"],
-                c["roast"],
+                c["signal"],
                 c.get("is_new", False),
             )
             for c in filter_connections(connections, state)
@@ -334,7 +338,7 @@ def _render_signature(
                 r["remote_port"],
                 r["hit_count"],
                 r["last_seen"],
-                r["roast_level"],
+                r["signal_level"],
             )
             for r in filter_history(history_records, state)
         )
@@ -352,7 +356,10 @@ def _render_signature(
 def run_tui(args: argparse.Namespace, console: Console) -> int:
     whitelist = load_whitelist()
     db = ConnectionHistoryDB()
-    monitor = NetworkMonitor(resolve_dns=not args.no_dns)
+    monitor = NetworkMonitor(
+        resolve_dns=not args.no_dns,
+        engine=getattr(args, "engine", "auto"),
+    )
     state = TuiState()
 
     connections: list[dict] = monitor.scan(whitelist=whitelist, limit=args.top)
@@ -373,6 +380,10 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     trusted_processes=whitelist,
                     terminal_height=console.size.height,
                     interval=args.interval,
+                    engine_name=monitor.engine_name,
+                    scan_ms=monitor.last_scan_ms,
+                    engine_transition_from=state.engine_transition_from,
+                    engine_transition_progress=1.0,
                 ),
                 console=console,
                 auto_refresh=False,
@@ -391,6 +402,17 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
             while True:
                 now = time.monotonic()
                 dirty = False
+                if state.engine_transition_started_at:
+                    transition_progress = min(
+                        1.0,
+                        (now - state.engine_transition_started_at)
+                        / ENGINE_TRANSITION_DURATION,
+                    )
+                    dirty = True
+                    if transition_progress >= 1.0:
+                        state.engine_transition_started_at = 0.0
+                else:
+                    transition_progress = 1.0
 
                 if state.flash_message and now >= state.flash_expires_at:
                     state.flash_message = ""
@@ -400,6 +422,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     key = reader.poll()
                     if key is None:
                         break
+                    engine_before = monitor.engine_name
                     should_quit, changed, reload_hist = _handle_key(
                         key,
                         state,
@@ -407,6 +430,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                         history_records,
                         whitelist,
                         now,
+                        monitor=monitor,
                     )
                     if should_quit:
                         return 0
@@ -414,6 +438,9 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                         history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
                     if changed:
                         dirty = True
+                    if monitor.engine_name != engine_before:
+                        last_scan_at = now - args.interval
+                        transition_progress = 0.0
 
                 if not state.paused and (now - last_scan_at) >= args.interval:
                     whitelist = load_whitelist()
@@ -442,6 +469,10 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                             trusted_processes=whitelist,
                             terminal_height=console.size.height,
                             interval=args.interval,
+                            engine_name=monitor.engine_name,
+                            scan_ms=monitor.last_scan_ms,
+                            engine_transition_from=state.engine_transition_from,
+                            engine_transition_progress=transition_progress,
                         ),
                         refresh=True,
                     )
@@ -466,19 +497,6 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             hostname = None
         print(json.dumps(hostname))
-        return 0
-
-    if args.web:
-        try:
-            from beacon.web.app import run_web_dashboard
-        except ImportError as exc:
-            Console().print(
-                "[red]Web dashboard dependencies are not installed.[/] "
-                'Install with: [cyan]pip install "beacon-net[web]" websockets[/]'
-            )
-            raise SystemExit(1) from exc
-
-        run_web_dashboard(interval=args.interval, port=args.port)
         return 0
 
     console = Console()
@@ -507,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
                     records = [
                         r
                         for r in records
-                        if r.get("roast_level") in ("BURNT", "CRISPY")
+                        if r.get("signal_level") in ("UNKNOWN", "PORT-DRIFT")
                     ]
         finally:
             if hasattr(db, "close"):
@@ -515,7 +533,11 @@ def main(argv: list[str] | None = None) -> int:
         print_history_table(records, console)
         return 0
 
-    return run_tui(args, console)
+    try:
+        return run_tui(args, console)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/]")
+        return 1
 
 
 if __name__ == "__main__":

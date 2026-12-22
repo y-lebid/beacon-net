@@ -16,6 +16,7 @@ dist/
 htmlcov/
 *.spec
 *.ps1
+!desktop/build-installer.ps1
 
 # Local environment and secrets
 .env
@@ -28,3 +29,24 @@ htmlcov/
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# Native Rust & C++ build artifacts
+/target/
+native/rust/target/
+desktop/src-tauri/target/
+desktop/target/
+desktop/node_modules/
+desktop/frontend/dist/
+desktop/dist/
+desktop/*.tsbuildinfo
+desktop/src-tauri/gen/
+desktop/src-tauri/target/release/bundle/
+desktop/release_assets/
+native/cpp/build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.so
+*.pyd
+*.dylib
+*.dll

@@ -1,0 +1,186 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::os::windows::ffi::OsStringExt;
+use std::path::Path;
+
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
+};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+
+use crate::{tcp_state_name, RawSocketRecord};
+
+fn resolve_process(pid: u32, cache: &mut HashMap<u32, (String, String)>) -> (String, String) {
+    if let Some(cached) = cache.get(&pid) {
+        return cached.clone();
+    }
+
+    let resolved = if pid == 0 {
+        ("System Idle Process".to_string(), String::new())
+    } else if pid == 4 {
+        ("System".to_string(), String::new())
+    } else {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                (format!("Restricted (PID {})", pid), String::new())
+            } else {
+                let mut buf = [0u16; 1024];
+                let mut size = buf.len() as u32;
+                let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size);
+                CloseHandle(handle);
+
+                if ok != 0 && size > 0 {
+                    let full_path = OsString::from_wide(&buf[..size as usize])
+                        .to_string_lossy()
+                        .into_owned();
+                    let name = Path::new(&full_path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Unknown")
+                        .to_string();
+                    (name, full_path)
+                } else {
+                    (format!("Restricted (PID {})", pid), String::new())
+                }
+            }
+        }
+    };
+
+    cache.insert(pid, resolved.clone());
+    resolved
+}
+
+fn collect_ipv4(out: &mut Vec<RawSocketRecord>, proc_cache: &mut HashMap<u32, (String, String)>) {
+    let mut size: u32 = 0;
+    let first = unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut size,
+            0,
+            AF_INET as u32,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        )
+    };
+    if first != ERROR_INSUFFICIENT_BUFFER || size == 0 {
+        return;
+    }
+
+    let mut buffer = vec![0u8; size as usize];
+    let second = unsafe {
+        GetExtendedTcpTable(
+            buffer.as_mut_ptr() as *mut _,
+            &mut size,
+            0,
+            AF_INET as u32,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        )
+    };
+    if second != NO_ERROR {
+        return;
+    }
+
+    unsafe {
+        let table = &*(buffer.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
+        let count = table.dwNumEntries as usize;
+        let rows_ptr = table.table.as_ptr();
+        let rows = std::slice::from_raw_parts(rows_ptr, count);
+
+        for row in rows {
+            let remote_port = u16::from_be(row.dwRemotePort as u16);
+            if remote_port == 0 || row.dwRemoteAddr == 0 {
+                continue;
+            }
+            let local_port = u16::from_be(row.dwLocalPort as u16);
+            let remote_ip = Ipv4Addr::from(u32::from_be(row.dwRemoteAddr)).to_string();
+            let (process, exe_path) = resolve_process(row.dwOwningPid, proc_cache);
+
+            out.push(RawSocketRecord {
+                pid: row.dwOwningPid,
+                process,
+                exe_path,
+                local_port,
+                remote_ip,
+                remote_port,
+                status: tcp_state_name(row.dwState),
+            });
+        }
+    }
+}
+
+fn collect_ipv6(out: &mut Vec<RawSocketRecord>, proc_cache: &mut HashMap<u32, (String, String)>) {
+    let mut size: u32 = 0;
+    let first = unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut size,
+            0,
+            AF_INET6 as u32,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        )
+    };
+    if first != ERROR_INSUFFICIENT_BUFFER || size == 0 {
+        return;
+    }
+
+    let mut buffer = vec![0u8; size as usize];
+    let second = unsafe {
+        GetExtendedTcpTable(
+            buffer.as_mut_ptr() as *mut _,
+            &mut size,
+            0,
+            AF_INET6 as u32,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        )
+    };
+    if second != NO_ERROR {
+        return;
+    }
+
+    unsafe {
+        let table = &*(buffer.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
+        let count = table.dwNumEntries as usize;
+        let rows_ptr = table.table.as_ptr();
+        let rows = std::slice::from_raw_parts(rows_ptr, count);
+
+        for row in rows {
+            let remote_port = u16::from_be(row.dwRemotePort as u16);
+            if remote_port == 0 {
+                continue;
+            }
+            let ip = Ipv6Addr::from(row.ucRemoteAddr);
+            if ip.is_unspecified() {
+                continue;
+            }
+            let local_port = u16::from_be(row.dwLocalPort as u16);
+            let (process, exe_path) = resolve_process(row.dwOwningPid, proc_cache);
+
+            out.push(RawSocketRecord {
+                pid: row.dwOwningPid,
+                process,
+                exe_path,
+                local_port,
+                remote_ip: ip.to_string(),
+                remote_port,
+                status: tcp_state_name(row.dwState),
+            });
+        }
+    }
+}
+
+pub fn collect_tcp_sockets() -> Vec<RawSocketRecord> {
+    let mut out = Vec::with_capacity(64);
+    let mut proc_cache: HashMap<u32, (String, String)> = HashMap::with_capacity(32);
+    collect_ipv4(&mut out, &mut proc_cache);
+    collect_ipv6(&mut out, &mut proc_cache);
+    out
+}

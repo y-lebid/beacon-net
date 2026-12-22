@@ -25,7 +25,7 @@ def test_record_scan_detects_new_and_updates_existing():
             "hostname": "140.82.112.26",
             "remote_port": 443,
             "status": "ESTABLISHED",
-            "roast": "SIZZLING",
+            "signal": "LOCKED",
             "count": 2,
         }
     ]
@@ -41,7 +41,7 @@ def test_record_scan_detects_new_and_updates_existing():
             "hostname": "github.com",
             "remote_port": 443,
             "status": "ESTABLISHED",
-            "roast": "SIZZLING",
+            "signal": "LOCKED",
             "count": 3,
         }
     ]
@@ -67,7 +67,7 @@ def test_suspicious_history_filter():
             "hostname": "one.one.one.one",
             "remote_port": 443,
             "status": "ESTABLISHED",
-            "roast": "SIZZLING",
+            "signal": "LOCKED",
             "count": 1,
         },
         {
@@ -77,7 +77,7 @@ def test_suspicious_history_filter():
             "hostname": "185.100.10.5",
             "remote_port": 4444,
             "status": "ESTABLISHED",
-            "roast": "BURNT",
+            "signal": "UNKNOWN",
             "count": 1,
         },
     ]
@@ -87,7 +87,7 @@ def test_suspicious_history_filter():
     suspicious = db.get_recent_history(only_suspicious=True)
     assert len(suspicious) == 1
     assert suspicious[0]["process"] == "unknown_agent.exe"
-    assert suspicious[0]["roast_level"] == "BURNT"
+    assert suspicious[0]["signal_level"] == "UNKNOWN"
     db.close()
 
 
@@ -95,11 +95,11 @@ def test_process_name_case_is_normalized_and_duplicate_scan_is_not_new(db):
     batch = [
         {
             "process": "Chrome.exe", "remote_ip": "140.82.112.26", "hostname": "140.82.112.26",
-            "remote_port": 443, "roast": "SIZZLING", "count": 1,
+            "remote_port": 443, "signal": "LOCKED", "count": 1,
         },
         {
             "process": "chrome.EXE", "remote_ip": "140.82.112.26", "hostname": "github.com",
-            "remote_port": 443, "roast": "SIZZLING", "count": 2,
+            "remote_port": 443, "signal": "LOCKED", "count": 2,
         },
     ]
 
@@ -116,7 +116,7 @@ def test_process_name_case_is_normalized_and_duplicate_scan_is_not_new(db):
 def test_failed_upsert_does_not_mark_pair_as_known(db):
     batch = [{
         "process": "chrome.exe", "remote_ip": "140.82.112.26", "hostname": "140.82.112.26",
-        "remote_port": 443, "roast": "SIZZLING", "count": 1,
+        "remote_port": 443, "signal": "LOCKED", "count": 1,
     }]
     with db._conn:
         db._conn.execute(
@@ -138,14 +138,14 @@ def test_legacy_case_variants_are_merged(tmp_path):
         conn.execute(
             """CREATE TABLE connection_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, process TEXT NOT NULL, remote_ip TEXT NOT NULL,
-                hostname TEXT NOT NULL, remote_port INTEGER NOT NULL, roast_level TEXT NOT NULL,
+                hostname TEXT NOT NULL, remote_port INTEGER NOT NULL, signal_level TEXT NOT NULL,
                 first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 1,
                 UNIQUE(process, remote_ip, remote_port)
             );"""
         )
         conn.executemany(
             """INSERT INTO connection_history
-               (process, remote_ip, hostname, remote_port, roast_level, first_seen, last_seen, hit_count)
+               (process, remote_ip, hostname, remote_port, signal_level, first_seen, last_seen, hit_count)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
             [
                 ("Chrome.exe", "140.82.112.26", "140.82.112.26", 443, "SIZZLING", "2025-01-01", "2025-01-02", 2),
@@ -163,7 +163,7 @@ def test_legacy_case_variants_are_merged(tmp_path):
         assert records[0]["hit_count"] == 5
         assert history_db.record_scan([{
             "process": "CHROME.EXE", "remote_ip": "140.82.112.26", "hostname": "github.com",
-            "remote_port": 443, "roast": "SIZZLING", "count": 1,
+            "remote_port": 443, "signal": "LOCKED", "count": 1,
         }])[0]["is_new"] is False
     finally:
         history_db.close()
