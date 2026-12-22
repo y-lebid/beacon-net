@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "beacon-net"
 version = "2.2.0"
-description = "Local terminal and web monitor for outbound process network activity"
+description = "Terminal tool for outbound process network visibility"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -31,7 +31,6 @@ Repository = "https://github.com/y-lebid/beacon-net"
 Issues = "https://github.com/y-lebid/beacon-net/issues"
 English-README = "https://github.com/y-lebid/beacon-net/blob/master/README.md"
 Ukrainian-README = "https://github.com/y-lebid/beacon-net/blob/master/README.uk.md"
-Documentation = "https://github.com/y-lebid/beacon-net/tree/master/docs"
 
 [project.scripts]
 beacon = "beacon.cli:main"
@@ -42,22 +41,8 @@ where = ["src"]
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
-    "httpx>=0.27.0",
     "build>=1.2",
     "tomli>=2.0; python_version < '3.11'",
 ]
-web = [
-    "fastapi>=0.115.0",
-    "uvicorn>=0.32.0",
-    "jinja2>=3.1.4",
-    "websockets>=13.0",
-]
-
 [tool.setuptools.package-data]
 "beacon.engines" = ["*.so", "*.pyd", "*.pyi"]
-"beacon.web" = [
-    "templates/*.html",
-    "static/css/*.css",
-    "static/js/*.js",
-    "static/img/*",
-]

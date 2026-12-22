@@ -36,7 +36,6 @@ MIN_INTERVAL = 0.2
 MAX_INTERVAL = 60.0
 DEFAULT_TOP = 100
 DEFAULT_HISTORY_LIMIT = 200
-DEFAULT_WEB_PORT = 8765
 
 
 def positive_float(value: str) -> float:
@@ -61,13 +60,6 @@ def positive_int(value: str) -> int:
     if parsed < 1:
         raise argparse.ArgumentTypeError("value must be >= 1")
     return parsed
-
-
-def valid_port(value: str) -> int:
-    port = positive_int(value)
-    if not (1 <= port <= 65535):
-        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
-    return port
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -127,17 +119,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
-    )
-    parser.add_argument(
-        "--web",
-        action="store_true",
-        help="Launch the local web dashboard instead of the terminal TUI",
-    )
-    parser.add_argument(
-        "--port",
-        type=valid_port,
-        default=DEFAULT_WEB_PORT,
-        help=f"Port for the local web dashboard (default: {DEFAULT_WEB_PORT})",
     )
     parser.add_argument(
         "--beacon-internal-resolve-ip",
@@ -481,19 +462,6 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             hostname = None
         print(json.dumps(hostname))
-        return 0
-
-    if args.web:
-        try:
-            from beacon.web.app import run_web_dashboard
-        except ImportError as exc:
-            Console().print(
-                "[red]Web dashboard dependencies are not installed.[/] "
-                'Install with: [cyan]pip install "beacon-net[web]"[/]'
-            )
-            raise SystemExit(1) from exc
-
-        run_web_dashboard(interval=args.interval, port=args.port, engine=args.engine)
         return 0
 
     console = Console()

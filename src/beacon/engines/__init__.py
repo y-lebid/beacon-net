@@ -1,7 +1,7 @@
 from beacon.engines.base import RawSocket, ScanEngine
 from beacon.engines.python_engine import PythonEngine
 
-VALID_ENGINES = ("auto", "rust", "cpp", "python")
+VALID_ENGINES = ("auto", "rust", "python")
 
 
 def get_engine(name: str = "auto") -> ScanEngine:
@@ -20,17 +20,6 @@ def get_engine(name: str = "auto") -> ScanEngine:
             if choice == "rust":
                 raise RuntimeError(
                     "Rust engine requested, but native module is not built."
-                )
-
-    if choice in ("auto", "cpp"):
-        try:
-            from beacon.engines.cpp_engine import CppEngine
-
-            return CppEngine()
-        except ImportError:
-            if choice == "cpp":
-                raise RuntimeError(
-                    "C++ engine requested, but native module is not built."
                 )
 
     return PythonEngine()
