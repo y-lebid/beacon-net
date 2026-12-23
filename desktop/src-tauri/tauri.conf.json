@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": ["nsis", "appimage", "deb"],
+    "targets": ["nsis", "appimage", "deb", "rpm"],
     "icon": ["icons/icon.ico", "../public/beacon-taskbar-icon.png"]
   },
   "plugins": {

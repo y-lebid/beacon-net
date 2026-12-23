@@ -639,48 +639,56 @@ function SnowfallCanvas() {
     let width = 0;
     let height = 0;
 
-    type Flake = { x: number; y: number; r: number; vy: number; vx: number; alpha: number; phase: number };
-    const flakes: Flake[] = [];
+    type Flake = { x: number; y: number; r: number; vy: number; vx: number; tier: number; phase: number };
+    const tiers: Flake[][] = [[], [], []];
+    const tierStyles = [
+      "rgba(220, 238, 250, 0.32)",
+      "rgba(220, 238, 250, 0.52)",
+      "rgba(220, 238, 250, 0.76)",
+    ];
 
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
       width = parent.clientWidth;
       height = parent.clientHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = width;
+      canvas.height = height;
     };
 
     resize();
-    for (let i = 0; i < 65; i++) {
-      flakes.push({
+    for (let i = 0; i < 45; i++) {
+      const tier = i % 3;
+      tiers[tier].push({
         x: Math.random() * Math.max(width, 1200),
         y: Math.random() * Math.max(height, 800),
-        r: 1 + Math.random() * 2.1,
-        vy: 0.45 + Math.random() * 0.85,
-        vx: (Math.random() - 0.5) * 0.3,
-        alpha: 0.25 + Math.random() * 0.5,
+        r: 1.1 + tier * 0.65,
+        vy: 0.45 + Math.random() * 0.75,
+        vx: (Math.random() - 0.5) * 0.28,
+        tier,
         phase: Math.random() * Math.PI * 2,
       });
     }
 
     const tick = (t: number) => {
       ctx.clearRect(0, 0, width, height);
-      for (const f of flakes) {
-        f.y += f.vy;
-        f.x += f.vx + Math.sin(t * 0.001 + f.phase) * 0.22;
-        if (f.y > height + 6) {
-          f.y = -6;
-          f.x = Math.random() * width;
-        }
-        if (f.x > width + 6) f.x = -6;
-        if (f.x < -6) f.x = width + 6;
-
+      const swayBase = t * 0.001;
+      for (let tierIdx = 0; tierIdx < 3; tierIdx++) {
+        ctx.fillStyle = tierStyles[tierIdx];
         ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(220, 238, 250, ${f.alpha})`;
+        for (const f of tiers[tierIdx]) {
+          f.y += f.vy;
+          f.x += f.vx + Math.sin(swayBase + f.phase) * 0.22;
+          if (f.y > height + 6) {
+            f.y = -6;
+            f.x = Math.random() * width;
+          }
+          if (f.x > width + 6) f.x = -6;
+          if (f.x < -6) f.x = width + 6;
+
+          ctx.moveTo(f.x + f.r, f.y);
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        }
         ctx.fill();
       }
       rafId = requestAnimationFrame(tick);
