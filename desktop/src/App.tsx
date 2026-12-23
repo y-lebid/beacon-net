@@ -258,7 +258,7 @@ function App() {
             <div className="engine-method"><LockKeyhole size={14} /><span>Windows TCP table · local only</span></div>
           </div>
           <div className="sidebar-footer">
-            <span className="local-label">Beacon v0.2.2</span>
+            <span className="local-label">Beacon v0.2.3</span>
             <button
               type="button"
               className="icon-button sidebar-toggle"
@@ -561,14 +561,14 @@ function SettingsPage({
     updatePhase === "checking"
       ? "Checking GitHub Releases..."
       : updatePhase === "uptodate"
-        ? "You are on the latest version (v0.2.2)"
+        ? "You are on the latest version (v0.2.3)"
         : updatePhase === "available" && pendingVersion
           ? `Version v${pendingVersion} is ready to install`
           : updatePhase === "downloading"
             ? "Downloading and installing update..."
             : updatePhase === "error"
               ? "Could not check for updates right now"
-              : "Current version v0.2.2";
+              : "Current version v0.2.3";
 
   return (
     <section className="page-panel settings-page">
