@@ -46,7 +46,7 @@ beacon --engine rust
 
 Beacon Desktop — окрема програма з інтерфейсом React у Tauri 2. Сканування сокетів, класифікація, список довіри й історія SQLite працюють на Rust. Термінальний пакет залишається окремою програмою на Python.
 
-![Beacon Desktop: live radar та інспектор з’єднання](assets/desktop.jpg)
+![Beacon Desktop: live radar та інспектор з’єднання](assets/desktop.png)
 
 Для локального запуску потрібні Node.js LTS, Rust і WebView2 у Windows:
 

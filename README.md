@@ -46,7 +46,7 @@ Press `E` in the live terminal view to switch between Python and Rust during a s
 
 Beacon Desktop is a separate native application with a React interface inside Tauri 2. Socket scanning, classification, trust storage, and SQLite history run in Rust. The terminal package remains a separate Python application.
 
-![Beacon Desktop live radar and connection inspector](assets/desktop.jpg)
+![Beacon Desktop live radar and connection inspector](assets/desktop.png)
 
 To run the desktop app locally, install Node.js LTS, Rust, and the Windows WebView2 runtime, then run:
 

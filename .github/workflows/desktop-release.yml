@@ -24,13 +24,19 @@ jobs:
         run: npm ci
       - name: Build desktop executable and installer
         working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles nsis
       - name: Stage Windows release assets
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release_assets | Out-Null
           Copy-Item desktop/target/release/beacon-desktop.exe release_assets/Beacon-Desktop-Windows-x64.exe
-          Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe | Copy-Item -Destination release_assets/Beacon-Desktop-Windows-Setup.exe
+          $setup = Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $setup.FullName release_assets/Beacon-Desktop-Windows-Setup.exe
+          $sig = Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe.sig -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($sig) { Copy-Item $sig.FullName release_assets/Beacon-Desktop-Windows-Setup.exe.sig }
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-desktop-windows-x64
@@ -55,11 +61,17 @@ jobs:
         run: npm ci
       - name: Build desktop Linux packages
         working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles appimage,deb
       - name: Stage Linux release assets
         run: |
           mkdir -p release_assets
           cp desktop/target/release/bundle/appimage/*.AppImage release_assets/Beacon-Desktop-Linux-x64.AppImage
+          if ls desktop/target/release/bundle/appimage/*.AppImage.sig >/dev/null 2>&1; then
+            cp desktop/target/release/bundle/appimage/*.AppImage.sig release_assets/Beacon-Desktop-Linux-x64.AppImage.sig
+          fi
           cp desktop/target/release/bundle/deb/*.deb release_assets/Beacon-Desktop-Linux-x64.deb
       - uses: actions/upload-artifact@v4
         with:
@@ -74,9 +86,51 @@ jobs:
         with:
           path: release_assets
           merge-multiple: true
+      - name: Generate updater latest.json
+        id: updater
+        run: |
+          VERSION="${GITHUB_REF_NAME#desktop-v}"
+          BASE_URL="https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}"
+          WIN_SIG=""
+          LIN_SIG=""
+          [ -f release_assets/Beacon-Desktop-Windows-Setup.exe.sig ] && WIN_SIG=$(cat release_assets/Beacon-Desktop-Windows-Setup.exe.sig)
+          [ -f release_assets/Beacon-Desktop-Linux-x64.AppImage.sig ] && LIN_SIG=$(cat release_assets/Beacon-Desktop-Linux-x64.AppImage.sig)
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          version = os.environ.get("VERSION") or "${{ github.ref_name }}".removeprefix("desktop-v")
+          base = f"https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+          platforms = {}
+          if os.path.exists("release_assets/Beacon-Desktop-Windows-Setup.exe.sig"):
+              platforms["windows-x86_64"] = {
+                  "signature": open("release_assets/Beacon-Desktop-Windows-Setup.exe.sig").read().strip(),
+                  "url": f"{base}/Beacon-Desktop-Windows-Setup.exe",
+              }
+          if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.AppImage.sig"):
+              platforms["linux-x86_64"] = {
+                  "signature": open("release_assets/Beacon-Desktop-Linux-x64.AppImage.sig").read().strip(),
+                  "url": f"{base}/Beacon-Desktop-Linux-x64.AppImage",
+              }
+          manifest = {
+              "version": version,
+              "notes": f"Beacon Desktop {version}",
+              "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          with open("release_assets/latest.json", "w") as f:
+              json.dump(manifest, f, indent=2)
+          PY
       - uses: softprops/action-gh-release@v2
         with:
           files: release_assets/*
           prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
           generate_release_notes: true
+          make_latest: false
+      - name: Update desktop-latest updater manifest
+        if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'alpha') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-latest
+          name: Beacon Desktop Latest Manifest
+          files: release_assets/latest.json
           make_latest: false

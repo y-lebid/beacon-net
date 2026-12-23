@@ -79,6 +79,8 @@ pub fn run() {
     };
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../../public/beacon-taskbar-icon.png"))?;
             app.get_webview_window("main")
