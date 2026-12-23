@@ -73,7 +73,13 @@ jobs:
             cp desktop/target/release/bundle/appimage/*.AppImage.sig release_assets/Beacon-Desktop-Linux-x64.AppImage.sig
           fi
           cp desktop/target/release/bundle/deb/*.deb release_assets/Beacon-Desktop-Linux-x64.deb
+          if ls desktop/target/release/bundle/deb/*.deb.sig >/dev/null 2>&1; then
+            cp desktop/target/release/bundle/deb/*.deb.sig release_assets/Beacon-Desktop-Linux-x64.deb.sig
+          fi
           cp desktop/target/release/bundle/rpm/*.rpm release_assets/Beacon-Desktop-Linux-x64.rpm
+          if ls desktop/target/release/bundle/rpm/*.rpm.sig >/dev/null 2>&1; then
+            cp desktop/target/release/bundle/rpm/*.rpm.sig release_assets/Beacon-Desktop-Linux-x64.rpm.sig
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-desktop-linux-x64
@@ -108,9 +114,21 @@ jobs:
                   "url": f"{base}/Beacon-Desktop-Windows-Setup.exe",
               }
           if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.AppImage.sig"):
-              platforms["linux-x86_64"] = {
+              entry = {
                   "signature": open("release_assets/Beacon-Desktop-Linux-x64.AppImage.sig").read().strip(),
                   "url": f"{base}/Beacon-Desktop-Linux-x64.AppImage",
+              }
+              platforms["linux-x86_64"] = entry
+              platforms["linux-x86_64-appimage"] = entry
+          if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.rpm.sig"):
+              platforms["linux-x86_64-rpm"] = {
+                  "signature": open("release_assets/Beacon-Desktop-Linux-x64.rpm.sig").read().strip(),
+                  "url": f"{base}/Beacon-Desktop-Linux-x64.rpm",
+              }
+          if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.deb.sig"):
+              platforms["linux-x86_64-deb"] = {
+                  "signature": open("release_assets/Beacon-Desktop-Linux-x64.deb.sig").read().strip(),
+                  "url": f"{base}/Beacon-Desktop-Linux-x64.deb",
               }
           manifest = {
               "version": version,

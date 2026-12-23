@@ -65,6 +65,7 @@ function App() {
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updatePhase, setUpdatePhase] = useState<"idle" | "checking" | "uptodate" | "available" | "downloading" | "error">("idle");
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [splashPhase, setSplashPhase] = useState<"visible" | "leaving" | "done">("visible");
 
   useEffect(() => {
@@ -73,18 +74,26 @@ function App() {
   }, [winterMode]);
 
   const checkForUpdates = useCallback(async (manual = false) => {
-    if (manual) setUpdatePhase("checking");
+    if (manual) {
+      setUpdatePhase("checking");
+      setUpdateError(null);
+    }
     try {
       const update = await check();
       if (update) {
         setPendingUpdate(update);
         setUpdateDismissed(false);
         setUpdatePhase("available");
+        setUpdateError(null);
       } else if (manual) {
         setUpdatePhase("uptodate");
       }
-    } catch {
-      if (manual) setUpdatePhase("error");
+    } catch (err) {
+      console.error("Update check failed:", err);
+      if (manual) {
+        setUpdatePhase("error");
+        setUpdateError(err instanceof Error ? err.message : String(err));
+      }
     }
   }, []);
 
@@ -92,6 +101,7 @@ function App() {
     if (!pendingUpdate || updatePhase === "downloading") return;
     setUpdatePhase("downloading");
     setUpdateProgress(0);
+    setUpdateError(null);
     let totalBytes = 0;
     let downloaded = 0;
     try {
@@ -108,8 +118,10 @@ function App() {
         }
       });
       await relaunch();
-    } catch {
+    } catch (err) {
+      console.error("Update install failed:", err);
       setUpdatePhase("error");
+      setUpdateError(err instanceof Error ? err.message : String(err));
     }
   }, [pendingUpdate, updatePhase]);
 
@@ -258,7 +270,7 @@ function App() {
             <div className="engine-method"><LockKeyhole size={14} /><span>Windows TCP table · local only</span></div>
           </div>
           <div className="sidebar-footer">
-            <span className="local-label">Beacon v0.2.3</span>
+            <span className="local-label">Beacon v0.2.4</span>
             <button
               type="button"
               className="icon-button sidebar-toggle"
@@ -286,7 +298,7 @@ function App() {
                     {updatePhase === "downloading"
                       ? `Downloading update${updateProgress !== null ? ` (${updateProgress}%)` : "..."}`
                       : updatePhase === "error"
-                        ? "Update failed. Try again or download from GitHub Releases."
+                        ? (updateError ? `Update failed: ${updateError}` : "Update failed. Try again or download from GitHub Releases.")
                         : "A new Beacon Desktop release is ready to install."}
                   </span>
                 </div>
@@ -338,6 +350,7 @@ function App() {
                 winterMode={winterMode}
                 onToggleWinter={() => setWinterMode((w) => !w)}
                 updatePhase={updatePhase}
+                updateError={updateError}
                 pendingVersion={pendingUpdate?.version ?? null}
                 onCheckUpdates={() => void checkForUpdates(true)}
                 onInstallUpdate={() => void installUpdate()}
@@ -546,6 +559,7 @@ function SettingsPage({
   winterMode,
   onToggleWinter,
   updatePhase,
+  updateError,
   pendingVersion,
   onCheckUpdates,
   onInstallUpdate,
@@ -553,6 +567,7 @@ function SettingsPage({
   winterMode: boolean;
   onToggleWinter: () => void;
   updatePhase: "idle" | "checking" | "uptodate" | "available" | "downloading" | "error";
+  updateError: string | null;
   pendingVersion: string | null;
   onCheckUpdates: () => void;
   onInstallUpdate: () => void;
@@ -561,14 +576,14 @@ function SettingsPage({
     updatePhase === "checking"
       ? "Checking GitHub Releases..."
       : updatePhase === "uptodate"
-        ? "You are on the latest version (v0.2.3)"
+        ? "You are on the latest version (v0.2.4)"
         : updatePhase === "available" && pendingVersion
           ? `Version v${pendingVersion} is ready to install`
           : updatePhase === "downloading"
             ? "Downloading and installing update..."
             : updatePhase === "error"
-              ? "Could not check for updates right now"
-              : "Current version v0.2.3";
+              ? (updateError ? `Could not check for updates: ${updateError}` : "Could not check for updates right now")
+              : "Current version v0.2.4";
 
   return (
     <section className="page-panel settings-page">
