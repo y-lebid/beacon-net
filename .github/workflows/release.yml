@@ -72,38 +72,79 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: Prepare release metadata and notes
         id: meta
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          IS_PRERELEASE="false"
-          case "$GITHUB_REF_NAME" in
-            *rc*|*beta*|*alpha*|*-*) IS_PRERELEASE="true" ;;
-          esac
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
-          cat > release_body.md <<EOF
-          **Beacon CLI \`${VERSION}\` is published on PyPI:** https://pypi.org/project/beacon-net/${VERSION}/
+          python3 - <<'PY'
+          import os
+          import pathlib
 
-          ## Install
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          version = tag.removeprefix("v")
+          is_prerelease = any(marker in tag for marker in ("rc", "beta", "alpha", "-"))
 
-          \`\`\`console
-          pipx install beacon-net
-          \`\`\`
+          github_output = os.environ.get("GITHUB_OUTPUT")
+          if github_output:
+              with open(github_output, "a", encoding="utf-8") as out:
+                  out.write(f"version={version}\n")
+                  out.write(f"is_prerelease={'true' if is_prerelease else 'false'}\n")
 
-          Or with pip:
+          changelog_notes = ""
+          changelog_path = pathlib.Path("CHANGELOG.md")
+          if changelog_path.exists():
+              lines = changelog_path.read_text(encoding="utf-8").splitlines()
+              header = f"## {version}"
+              collecting = False
+              section = []
+              for line in lines:
+                  if line.strip() == header:
+                      collecting = True
+                      continue
+                  if collecting and line.startswith("## "):
+                      break
+                  if collecting:
+                      section.append(line)
+              changelog_notes = "\n".join(section).strip()
 
-          \`\`\`console
-          python -m pip install beacon-net
-          beacon
-          \`\`\`
+          parts = [
+              f"**Beacon CLI `{version}` is published on PyPI:** https://pypi.org/project/beacon-net/{version}/",
+              "",
+              "## Install / Upgrade",
+              "",
+              "Recommended (isolated CLI install with `pipx`):",
+              "",
+              "```console",
+              "pipx install beacon-net",
+              "# or upgrade an existing install:",
+              "pipx upgrade beacon-net",
+              "```",
+              "",
+              "Or with `pip`:",
+              "",
+              "```console",
+              "python -m pip install --upgrade beacon-net",
+              "beacon",
+              "```",
+          ]
 
-          Native Rust wheels for Windows and Linux (\`x64\` and \`ARM64\`) are distributed directly through PyPI.
+          if changelog_notes:
+              parts.extend(["", "## What's Changed", "", changelog_notes])
 
-          Looking for the GUI app? Download **Beacon Desktop** from the \`desktop-v*\` releases.
-          EOF
+          parts.extend([
+              "",
+              "Native Rust wheels for Windows and Linux (`x64` and `ARM64`) are distributed directly through PyPI.",
+              "",
+              f"Looking for the GUI app? Download **Beacon Desktop** from the [`desktop-v*` releases](https://github.com/{repo}/releases/latest).",
+          ])
+
+          pathlib.Path("release_body.md").write_text("\n".join(parts) + "\n", encoding="utf-8")
+          PY
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -111,5 +152,5 @@ jobs:
           name: Beacon CLI ${{ github.ref_name }}
           body_path: release_body.md
           prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
-          generate_release_notes: true
+          generate_release_notes: false
           make_latest: false
