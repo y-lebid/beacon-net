@@ -3,8 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import socket
+import queue
 import sys
+import threading
 import time
 from dataclasses import asdict
 
@@ -13,7 +14,7 @@ from rich.live import Live
 
 from beacon import __version__
 from beacon import config as beacon_config
-from beacon.config import WHITELIST_PATH, add_trusted_process, load_whitelist
+from beacon.config import add_trusted_process, load_whitelist
 from beacon.database import ConnectionHistoryDB
 from beacon.engines import VALID_ENGINES
 from beacon.monitor import NetworkMonitor
@@ -26,6 +27,7 @@ from beacon.ui import (
     filter_connections,
     filter_history,
     filter_whitelist,
+    print_connections_table,
     print_history_table,
 )
 
@@ -37,6 +39,7 @@ MIN_INTERVAL = 0.2
 MAX_INTERVAL = 60.0
 DEFAULT_TOP = 100
 DEFAULT_HISTORY_LIMIT = 200
+VIEW_ORDER = ("live", "history", "whitelist")
 
 
 def positive_float(value: str) -> float:
@@ -90,6 +93,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Maximum rows to scan per refresh (default: {DEFAULT_TOP})",
     )
     parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Scan active outbound connections once, print output, and exit",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON output (implies --once unless --history is set)",
+    )
+    parser.add_argument(
         "--history",
         action="store_true",
         help="Print historical connection baseline from SQLite and exit",
@@ -97,7 +110,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--suspicious",
         action="store_true",
-        help="Filter --history output to UNKNOWN or PORT-DRIFT entries",
+        help="Filter --history and --once output to UNKNOWN or PORT-DRIFT entries",
     )
     parser.add_argument(
         "--limit",
@@ -121,33 +134,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="version",
         version=f"%(prog)s {__version__}",
     )
-    parser.add_argument(
-        "--beacon-internal-resolve-ip",
-        dest="internal_resolve_ip",
-        default=None,
-        help=argparse.SUPPRESS,
-    )
     return parser.parse_args(argv)
 
 
 def _remove_trusted_process(process_name: str, whitelist: set[str]) -> None:
     normalized = process_name.strip().lower()
-    if hasattr(beacon_config, "remove_trusted_process"):
-        beacon_config.remove_trusted_process(normalized)
-        whitelist.discard(normalized)
-        return
-
+    beacon_config.remove_trusted_process(normalized)
     whitelist.discard(normalized)
-    WHITELIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-    WHITELIST_PATH.write_text(
-        json.dumps({"trusted_processes": sorted(whitelist)}, indent=2),
-        encoding="utf-8",
-    )
 
 
 def _set_flash(state: TuiState, message: str, now: float) -> None:
     state.flash_message = message
     state.flash_expires_at = now + FLASH_DURATION
+
+
+def _visible_count(
+    state: TuiState,
+    connections: list[dict],
+    history_records: list[dict],
+    whitelist: set[str],
+) -> int:
+    if state.view == "live":
+        return len(filter_connections(connections, state))
+    if state.view == "history":
+        return len(filter_history(history_records, state))
+    return len(filter_whitelist(sorted(whitelist), state))
 
 
 def _get_selected_process(
@@ -171,6 +182,16 @@ def _get_selected_process(
     return None
 
 
+def _switch_view(state: TuiState, next_view: str) -> tuple[bool, bool, bool]:
+    if state.view == next_view:
+        return False, False, False
+    state.view = next_view
+    state.selected_idx = 0
+    if next_view == "whitelist":
+        state.inspector_open = False
+    return False, True, next_view == "history"
+
+
 def _handle_key(
     key: str,
     state: TuiState,
@@ -179,6 +200,7 @@ def _handle_key(
     whitelist: set[str],
     now: float,
     monitor: NetworkMonitor | None = None,
+    page_size: int = 10,
 ) -> tuple[bool, bool, bool]:
     """
     Handles a single keypress.
@@ -196,6 +218,22 @@ def _handle_key(
             return False, False, False
         if len(key) == 1 and key.isprintable():
             state.search_query += key
+            state.selected_idx = 0
+            return False, True, False
+        return False, False, False
+
+    total_items = _visible_count(state, connections, history_records, whitelist)
+    max_idx = max(0, total_items - 1)
+    jump = max(1, page_size)
+
+    if key == "G":
+        if state.selected_idx != max_idx:
+            state.selected_idx = max_idx
+            return False, True, False
+        return False, False, False
+
+    if key == "g":
+        if state.selected_idx != 0:
             state.selected_idx = 0
             return False, True, False
         return False, False, False
@@ -228,15 +266,31 @@ def _handle_key(
             return False, True, False
         return False, False, False
 
-    if key == "UP":
+    if key == "UP" or key == "k":
         if state.selected_idx > 0:
             state.selected_idx -= 1
             return False, True, False
         return False, False, False
 
-    if key == "DOWN":
-        state.selected_idx += 1
-        return False, True, False
+    if key == "DOWN" or key == "j":
+        if state.selected_idx < max_idx:
+            state.selected_idx += 1
+            return False, True, False
+        return False, False, False
+
+    if key == "PGUP":
+        next_idx = max(0, state.selected_idx - jump)
+        if next_idx != state.selected_idx:
+            state.selected_idx = next_idx
+            return False, True, False
+        return False, False, False
+
+    if key == "PGDN":
+        next_idx = min(max_idx, state.selected_idx + jump)
+        if next_idx != state.selected_idx:
+            state.selected_idx = next_idx
+            return False, True, False
+        return False, False, False
 
     if key == "ENTER":
         if state.view != "whitelist":
@@ -244,30 +298,22 @@ def _handle_key(
             return False, True, False
         return False, False, False
 
-    if key == "1" and state.view != "live":
-        state.view = "live"
-        state.selected_idx = 0
-        return False, True, False
+    if key == "1":
+        return _switch_view(state, "live")
 
-    if key == "2" and state.view != "history":
-        state.view = "history"
-        state.selected_idx = 0
-        return False, True, True
+    if key == "2":
+        return _switch_view(state, "history")
 
-    if key == "3" and state.view != "whitelist":
-        state.view = "whitelist"
-        state.selected_idx = 0
-        state.inspector_open = False
-        return False, True, False
+    if key == "3":
+        return _switch_view(state, "whitelist")
 
-    if key == "TAB":
-        order = ("live", "history", "whitelist")
-        next_view = order[(order.index(state.view) + 1) % len(order)]
-        state.view = next_view
-        state.selected_idx = 0
-        if next_view == "whitelist":
-            state.inspector_open = False
-        return False, True, next_view == "history"
+    if key in ("TAB", "RIGHT"):
+        next_view = VIEW_ORDER[(VIEW_ORDER.index(state.view) + 1) % len(VIEW_ORDER)]
+        return _switch_view(state, next_view)
+
+    if key == "LEFT":
+        next_view = VIEW_ORDER[(VIEW_ORDER.index(state.view) - 1) % len(VIEW_ORDER)]
+        return _switch_view(state, next_view)
 
     if upper == "F":
         next_idx = (SIGNAL_ORDER.index(state.signal_filter) + 1) % len(SIGNAL_ORDER)
@@ -313,6 +359,7 @@ def _render_signature(
     whitelist: set[str],
     term_height: int,
     term_width: int,
+    error_message: str | None = None,
 ) -> tuple:
     """Builds a lightweight comparable signature for dirty-check rendering."""
     if state.view == "live":
@@ -349,6 +396,7 @@ def _render_signature(
         asdict(state),
         term_height,
         term_width,
+        error_message,
         visible_sig,
     )
 
@@ -368,6 +416,16 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
 
     last_scan_at = time.monotonic()
     last_sig: tuple | None = None
+    scan_queue: queue.SimpleQueue[tuple[set[str], list[dict]]] = queue.SimpleQueue()
+    scan_inflight = False
+
+    def _launch_background_scan() -> None:
+        try:
+            wl = load_whitelist()
+            scanned = monitor.scan(whitelist=wl, limit=args.top)
+            scan_queue.put((wl, scanned))
+        except Exception:
+            scan_queue.put((set(whitelist), list(connections)))
 
     try:
         with (
@@ -379,11 +437,13 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     history_records=history_records,
                     trusted_processes=whitelist,
                     terminal_height=console.size.height,
+                    terminal_width=console.size.width,
                     interval=args.interval,
                     engine_name=monitor.engine_name,
                     scan_ms=monitor.last_scan_ms,
                     engine_transition_from=state.engine_transition_from,
                     engine_transition_progress=1.0,
+                    error_message=getattr(monitor, "last_error", None),
                 ),
                 console=console,
                 auto_refresh=False,
@@ -397,6 +457,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                 whitelist,
                 console.size.height,
                 console.size.width,
+                getattr(monitor, "last_error", None),
             )
 
             while True:
@@ -419,6 +480,21 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     dirty = True
 
                 while True:
+                    try:
+                        wl, scanned = scan_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    scan_inflight = False
+                    whitelist = wl
+                    connections = scanned
+                    db.record_connections(connections)
+                    if state.view == "history":
+                        history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
+                    last_scan_at = now
+                    dirty = True
+
+                page_size = max(1, console.size.height - 14)
+                while True:
                     key = reader.poll()
                     if key is None:
                         break
@@ -431,6 +507,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                         whitelist,
                         now,
                         monitor=monitor,
+                        page_size=page_size,
                     )
                     if should_quit:
                         return 0
@@ -442,15 +519,19 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                         last_scan_at = now - args.interval
                         transition_progress = 0.0
 
-                if not state.paused and (now - last_scan_at) >= args.interval:
-                    whitelist = load_whitelist()
-                    connections = monitor.scan(whitelist=whitelist, limit=args.top)
-                    db.record_connections(connections)
-                    if state.view == "history":
-                        history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
-                    last_scan_at = now
-                    dirty = True
+                if (
+                    not state.paused
+                    and not scan_inflight
+                    and (now - last_scan_at) >= args.interval
+                ):
+                    scan_inflight = True
+                    threading.Thread(
+                        target=_launch_background_scan,
+                        name="beacon-scan",
+                        daemon=True,
+                    ).start()
 
+                current_error = getattr(monitor, "last_error", None)
                 current_sig = _render_signature(
                     state,
                     connections,
@@ -458,6 +539,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     whitelist,
                     console.size.height,
                     console.size.width,
+                    current_error,
                 )
 
                 if dirty or current_sig != last_sig:
@@ -468,11 +550,13 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                             history_records=history_records,
                             trusted_processes=whitelist,
                             terminal_height=console.size.height,
+                            terminal_width=console.size.width,
                             interval=args.interval,
                             engine_name=monitor.engine_name,
                             scan_ms=monitor.last_scan_ms,
                             engine_transition_from=state.engine_transition_from,
                             engine_transition_progress=transition_progress,
+                            error_message=current_error,
                         ),
                         refresh=True,
                     )
@@ -488,17 +572,47 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
             db.close()
 
 
+def _run_once(args: argparse.Namespace, console: Console) -> int:
+    whitelist = load_whitelist()
+    db = ConnectionHistoryDB()
+    monitor = NetworkMonitor(
+        resolve_dns=not args.no_dns,
+        engine=args.engine,
+    )
+    try:
+        connections = monitor.scan(whitelist=whitelist, limit=args.top)
+        db.record_connections(connections)
+        if args.suspicious:
+            connections = [
+                c for c in connections if c.get("signal") in ("UNKNOWN", "PORT-DRIFT")
+            ]
+        error_message = getattr(monitor, "last_error", None)
+        if args.json:
+            payload = {
+                "engine": monitor.engine_name,
+                "scan_ms": round(monitor.last_scan_ms, 2),
+                "error": error_message,
+                "connections": connections,
+            }
+            print(json.dumps(payload, indent=2))
+        else:
+            print_connections_table(
+                connections,
+                console,
+                engine_name=monitor.engine_name,
+                scan_ms=monitor.last_scan_ms,
+                error_message=error_message,
+            )
+        return 1 if error_message else 0
+    finally:
+        if hasattr(monitor, "shutdown"):
+            monitor.shutdown()
+        if hasattr(db, "close"):
+            db.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-
-    if args.internal_resolve_ip:
-        try:
-            hostname = socket.gethostbyaddr(args.internal_resolve_ip)[0]
-        except Exception:
-            hostname = None
-        print(json.dumps(hostname))
-        return 0
-
     console = Console()
 
     if args.clear_history:
@@ -530,8 +644,18 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             if hasattr(db, "close"):
                 db.close()
-        print_history_table(records, console)
+        if args.json:
+            print(json.dumps(records, indent=2))
+        else:
+            print_history_table(records, console)
         return 0
+
+    if args.once or args.json:
+        try:
+            return _run_once(args, console)
+        except RuntimeError as exc:
+            console.print(f"[red]{exc}[/]")
+            return 1
 
     try:
         return run_tui(args, console)

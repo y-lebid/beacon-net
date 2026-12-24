@@ -123,12 +123,28 @@ def _visible_slice(total: int, selected: int, max_rows: int) -> tuple[int, int]:
     return start, start + max_rows
 
 
+def _scroll_subtitle(total: int, start: int, end: int) -> str | None:
+    if total <= 0 or (start == 0 and end >= total):
+        return None
+    arrows = []
+    if start > 0:
+        arrows.append("▲")
+    if end < total:
+        arrows.append("▼")
+    suffix = f"  {''.join(arrows)}" if arrows else ""
+    return f"[{C_DIM}]Showing {start + 1}–{end} of {total}{suffix}[/]"
+
+
 def _signal_badge(level: str) -> Text:
     return Text(f"● {level}", style=f"bold {SIGNAL_COLORS.get(level, C_STANDBY)}")
 
 
-def _append_kpi(text: Text, label: str, value: int, color: str) -> None:
-    text.append(f"{label}: ", style=C_DIM)
+def _append_kpi(
+    text: Text, label: str, value: int, color: str, dot: bool = True
+) -> None:
+    if dot:
+        text.append("● ", style=color)
+    text.append(f"{label} ", style=C_DIM)
     text.append(str(value), style=f"bold {color}")
     text.append("   ")
 
@@ -143,24 +159,11 @@ def _mix_hex(start: str, end: str, progress: float) -> str:
     return "#" + "".join(f"{channel:02x}" for channel in mixed)
 
 
-def _build_header_panel(
-    connections: list[dict],
-    state: TuiState,
-    interval: float = 1.0,
-    engine_name: str = "python",
-    scan_ms: float = 0.0,
-    engine_transition_from: str = "",
-    engine_transition_progress: float = 1.0,
-) -> Panel:
-    counts = {"UNKNOWN": 0, "PORT-DRIFT": 0, "LOCKED": 0, "STANDBY": 0}
-    total_sockets = 0
-    for item in connections:
-        sockets = int(item.get("count", 1))
-        total_sockets += sockets
-        signal = item.get("signal", "STANDBY")
-        if signal in counts:
-            counts[signal] += sockets
-
+def _engine_palette(
+    engine_name: str,
+    engine_transition_from: str,
+    engine_transition_progress: float,
+) -> tuple[str, str]:
     engine_accent = C_RUST_ACCENT if engine_name == "rust" else C_ACCENT
     engine_secondary = C_RUST_SECONDARY if engine_name == "rust" else C_CYAN
     if engine_transition_from and engine_transition_progress < 1.0:
@@ -172,74 +175,98 @@ def _build_header_panel(
         progress = 0.5 - 0.5 * math.cos(progress * math.pi)
         engine_accent = _mix_hex(old_accent, engine_accent, progress)
         engine_secondary = _mix_hex(old_secondary, engine_secondary, progress)
+    return engine_accent, engine_secondary
 
-    brand = Text()
-    brand.append("BEACON ", style=f"bold {engine_accent}")
-    brand.append(f" v{__version__} ", style=f"bold {C_BG_TERM} on {engine_secondary}")
+
+def _build_header_panel(
+    connections: list[dict],
+    state: TuiState,
+    interval: float = 1.0,
+    engine_name: str = "python",
+    scan_ms: float = 0.0,
+    engine_transition_from: str = "",
+    engine_transition_progress: float = 1.0,
+    terminal_width: int = 120,
+) -> Panel:
+    counts = {"UNKNOWN": 0, "PORT-DRIFT": 0, "LOCKED": 0, "STANDBY": 0}
+    total_sockets = 0
+    for item in connections:
+        sockets = int(item.get("count", 1))
+        total_sockets += sockets
+        signal = item.get("signal", "STANDBY")
+        if signal in counts:
+            counts[signal] += sockets
+
+    engine_accent, engine_secondary = _engine_palette(
+        engine_name, engine_transition_from, engine_transition_progress
+    )
+
+    top_row = Table.grid(expand=True)
+    top_row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+    top_row.add_column(justify="right", no_wrap=True)
+
+    left = Text()
+    left.append(" BEACON ", style=f"bold {C_BG_TERM} on {engine_accent}")
+    left.append(f" v{__version__} ", style=f"bold {engine_secondary}")
+    left.append("  ")
 
     tabs = [
-        ("live", "1", "LIVE RADAR"),
-        ("history", "2", "HISTORY DB"),
-        ("whitelist", "3", "WHITELIST"),
+        ("live", "1", "LIVE" if terminal_width < 92 else "LIVE RADAR"),
+        ("history", "2", "HISTORY" if terminal_width < 92 else "HISTORY DB"),
+        ("whitelist", "3", "TRUST" if terminal_width < 92 else "WHITELIST"),
     ]
-    tab_panels = []
-    for view_id, num, label in tabs:
+    for i, (view_id, num, label) in enumerate(tabs):
+        if i:
+            left.append(" ")
         is_active = state.view == view_id
-        color = engine_secondary if is_active else C_DIM
-        tab_panels.append(
-            Panel(
-                Text(f"[{num}] {label}", style=f"bold {color}" if is_active else color),
-                box=box.SQUARE,
-                border_style=engine_secondary if is_active else C_BORDER_DIM,
-                padding=(0, 1),
-                expand=False,
-            )
-        )
+        if is_active:
+            left.append(f" {num} {label} ", style=f"bold {C_BG_TERM} on {engine_secondary}")
+        else:
+            left.append(f" [{num}] {label} ", style=f"{C_DIM} on {C_BG_PANEL}")
 
-    nav = Table.grid(padding=(0, 2))
-    nav.add_column(no_wrap=True, vertical="middle")
-    for _ in tab_panels:
-        nav.add_column(no_wrap=True, vertical="middle")
-    nav.add_row(brand, *tab_panels)
+    right = Text()
+    right.append(f" {engine_name.upper()}", style=f"bold {engine_accent}")
+    if scan_ms > 0:
+        right.append(f" {scan_ms:.1f}ms", style=C_DIM)
+    right.append("  ")
+    if state.paused:
+        right.append(" ❚❚ PAUSED ", style=f"bold {C_BG_TERM} on {C_PORT_DRIFT}")
+    else:
+        right.append(f" ● LIVE {interval:.1f}s ", style=f"bold {C_LOCKED} on {C_BG_PANEL}")
+
+    top_row.add_row(left, right)
 
     stats = Text()
-    _append_kpi(stats, "SOCKETS", total_sockets, C_TEXT)
+    _append_kpi(stats, "SOCKETS", total_sockets, C_TEXT, dot=False)
     _append_kpi(stats, "UNKNOWN", counts["UNKNOWN"], C_UNKNOWN)
     _append_kpi(stats, "PORT-DRIFT", counts["PORT-DRIFT"], C_PORT_DRIFT)
     _append_kpi(stats, "LOCKED", counts["LOCKED"], C_LOCKED)
     _append_kpi(stats, "STANDBY", counts["STANDBY"], C_STANDBY)
-    stats.append(f"ENGINE: {engine_name.upper()}", style=f"bold {engine_accent}")
-    if scan_ms > 0:
-        stats.append(f" ({scan_ms:.2f}ms)", style=C_DIM)
-    stats.append("   ")
-    if state.paused:
-        stats.append("❚❚ PAUSED", style=f"bold {C_BG_TERM} on {C_PORT_DRIFT}")
-    else:
-        stats.append(f"● LIVE {interval:.1f}s", style=f"bold {C_LOCKED}")
 
     return Panel(
-        Group(nav, stats),
+        Group(top_row, stats),
         title=f"[bold {engine_secondary}]BEACON // OUTBOUND PROCESS TELEMETRY[/]",
         title_align="left",
-        box=box.SQUARE,
+        box=box.ROUNDED,
         border_style=C_BORDER_BRIGHT,
         padding=(0, 1),
     )
 
 
-def _build_filter_bar(state: TuiState) -> Panel:
+def _build_filter_bar(state: TuiState, terminal_width: int = 120) -> Panel:
     grid = Table.grid(expand=True)
-    grid.add_column(ratio=3, no_wrap=True)
-    grid.add_column(ratio=2, justify="right", no_wrap=True)
+    grid.add_column(no_wrap=True, overflow="ellipsis")
+    grid.add_column(justify="right", no_wrap=True)
 
     filters = Text()
     filters.append("FILTER [F]: ", style=C_DIM)
     for level in SIGNAL_ORDER:
+        dot_color = SIGNAL_COLORS.get(level, C_CYAN)
         if state.signal_filter == level:
-            filters.append(f" {level} ", style=f"bold {C_TEXT} on {C_BG_SEL}")
+            filters.append(f" ● {level} ", style=f"bold {C_TEXT} on {C_BG_SEL}")
         else:
+            filters.append(" ●", style=dot_color)
             filters.append(f" {level} ", style=C_DIM)
-        filters.append("  ")
 
     search = Text()
     if state.search_active:
@@ -249,16 +276,27 @@ def _build_filter_bar(state: TuiState) -> Panel:
     elif state.search_query:
         search.append(f" / {state.search_query} ", style=f"bold {C_CYAN} on {C_BG_SEL}")
     else:
-        search.append(
-            " / Press '/' to filter by process, IP, host... ",
-            style=f"{C_DIM} on {C_BG_TERM}",
+        placeholder = (
+            " / search... "
+            if terminal_width < 120
+            else " / Press '/' to filter by process, IP, host... "
         )
+        search.append(placeholder, style=f"{C_DIM} on {C_BG_TERM}")
 
     grid.add_row(filters, search)
     return Panel(
         grid,
-        box=box.SQUARE,
+        box=box.ROUNDED,
         border_style=C_CYAN if state.search_active else C_BORDER_DIM,
+        padding=(0, 1),
+    )
+
+
+def _build_error_banner(error_message: str) -> Panel:
+    return Panel(
+        Text(f"⚠ {error_message}", style=f"bold {C_UNKNOWN}"),
+        box=box.ROUNDED,
+        border_style=C_UNKNOWN,
         padding=(0, 1),
     )
 
@@ -267,6 +305,10 @@ def _render_table(
     cols: list[tuple[str, dict]],
     rows: list[tuple[bool, list]],
     empty_msg: str,
+    *,
+    title: str | None = None,
+    subtitle: str | None = None,
+    border_style: str = C_BORDER_BRIGHT,
 ) -> Panel:
     table = Table(
         box=box.HORIZONTALS,
@@ -287,7 +329,16 @@ def _render_table(
         for is_selected, cells in rows:
             table.add_row(*cells, style=f"on {C_BG_SEL}" if is_selected else None)
 
-    return Panel(table, box=box.SQUARE, border_style=C_BORDER_BRIGHT, padding=(0, 0))
+    return Panel(
+        table,
+        title=title,
+        title_align="left",
+        subtitle=subtitle,
+        subtitle_align="right",
+        box=box.ROUNDED,
+        border_style=border_style,
+        padding=(0, 0),
+    )
 
 
 def _target_text(item: dict) -> Text:
@@ -306,15 +357,16 @@ def _build_live_table(rows: list[dict], state: TuiState, max_rows: int) -> Panel
     cols = [
         ("", {"width": 2, "no_wrap": True}),
         ("PID", {"justify": "right", "width": 7, "no_wrap": True}),
-        ("PROCESS", {"ratio": 2, "no_wrap": True, "overflow": "ellipsis"}),
+        ("PROCESS", {"ratio": 1, "min_width": 18, "no_wrap": True, "overflow": "ellipsis"}),
         ("REMOTE TARGET", {"ratio": 4, "no_wrap": True, "overflow": "ellipsis"}),
         ("SOCKETS", {"justify": "center", "width": 9, "no_wrap": True}),
         ("STATE", {"width": 13, "no_wrap": True}),
         ("SIGNAL", {"width": 14, "no_wrap": True}),
     ]
+    title = f"[bold {C_TEXT}]ACTIVE CONNECTIONS[/] [{C_DIM}]({len(rows)})[/]"
 
     if not rows:
-        return _render_table(cols, [], "No matching active connections")
+        return _render_table(cols, [], "No matching active connections", title=title)
 
     start, end = _visible_slice(len(rows), state.selected_idx, max_rows)
     rendered: list[tuple[bool, list]] = []
@@ -336,22 +388,29 @@ def _build_live_table(rows: list[dict], state: TuiState, max_rows: int) -> Panel
             )
         )
 
-    return _render_table(cols, rendered, "No matching active connections")
+    return _render_table(
+        cols,
+        rendered,
+        "No matching active connections",
+        title=title,
+        subtitle=_scroll_subtitle(len(rows), start, end),
+    )
 
 
 def _build_history_table(rows: list[dict], state: TuiState, max_rows: int) -> Panel:
     cols = [
         ("", {"width": 2, "no_wrap": True}),
-        ("PROCESS", {"ratio": 2, "no_wrap": True, "overflow": "ellipsis"}),
+        ("PROCESS", {"ratio": 1, "min_width": 18, "no_wrap": True, "overflow": "ellipsis"}),
         ("REMOTE TARGET", {"ratio": 4, "no_wrap": True, "overflow": "ellipsis"}),
         ("HITS", {"justify": "right", "width": 7, "no_wrap": True}),
         ("FIRST SEEN (UTC)", {"width": 19, "no_wrap": True}),
         ("LAST SEEN (UTC)", {"width": 19, "no_wrap": True}),
         ("SIGNAL", {"width": 14, "no_wrap": True}),
     ]
+    title = f"[bold {C_TEXT}]CONNECTION HISTORY[/] [{C_DIM}]({len(rows)})[/]"
 
     if not rows:
-        return _render_table(cols, [], "No matching history records")
+        return _render_table(cols, [], "No matching history records", title=title)
 
     start, end = _visible_slice(len(rows), state.selected_idx, max_rows)
     rendered: list[tuple[bool, list]] = []
@@ -381,7 +440,13 @@ def _build_history_table(rows: list[dict], state: TuiState, max_rows: int) -> Pa
             )
         )
 
-    return _render_table(cols, rendered, "No matching history records")
+    return _render_table(
+        cols,
+        rendered,
+        "No matching history records",
+        title=title,
+        subtitle=_scroll_subtitle(len(rows), start, end),
+    )
 
 
 def _build_whitelist_table(
@@ -393,9 +458,10 @@ def _build_whitelist_table(
         ("TRUSTED PROCESS", {"ratio": 3, "no_wrap": True, "overflow": "ellipsis"}),
         ("POLICY", {"ratio": 2, "no_wrap": True, "overflow": "ellipsis"}),
     ]
+    title = f"[bold {C_TEXT}]TRUSTED PROCESSES[/] [{C_DIM}]({len(trusted_list)})[/]"
 
     if not trusted_list:
-        return _render_table(cols, [], "Whitelist is empty")
+        return _render_table(cols, [], "Whitelist is empty", title=title)
 
     start, end = _visible_slice(len(trusted_list), state.selected_idx, max_rows)
     rendered: list[tuple[bool, list]] = []
@@ -413,7 +479,13 @@ def _build_whitelist_table(
             )
         )
 
-    return _render_table(cols, rendered, "Whitelist is empty")
+    return _render_table(
+        cols,
+        rendered,
+        "Whitelist is empty",
+        title=title,
+        subtitle=_scroll_subtitle(len(trusted_list), start, end),
+    )
 
 
 def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel:
@@ -424,7 +496,7 @@ def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel
                 style=C_DIM,
             ),
             title=f"[bold {C_CYAN}]SOCKET INSPECTOR[/]",
-            box=box.SQUARE,
+            box=box.ROUNDED,
             border_style=C_BORDER_BRIGHT,
             padding=(0, 1),
         )
@@ -450,6 +522,8 @@ def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel
     if len(local_ports) > 8:
         local_ports_str += f" (+{len(local_ports) - 8} more)"
     first_seen = selected_item.get("first_seen") or "Current session"
+    status = selected_item.get("status", "-")
+    signal = selected_item.get("signal", selected_item.get("signal_level", "STANDBY"))
     trusted = proc.strip().lower() in trusted_set
 
     grid = Table.grid(expand=True, padding=(0, 2))
@@ -459,49 +533,89 @@ def _build_inspector(selected_item: dict | None, trusted_set: set[str]) -> Panel
     grid.add_column(style=C_TEXT, ratio=1, no_wrap=True, overflow="ellipsis")
 
     policy = (
-        Text.assemble(("TRUSTED", f"bold {C_LOCKED}"), (" (Press T to untrust)", C_DIM))
+        Text.assemble(("TRUSTED", f"bold {C_LOCKED}"), (" (T to untrust)", C_DIM))
         if trusted
-        else Text.assemble(
-            ("UNTRUSTED", f"bold {C_UNKNOWN}"), (" (Press T to trust)", C_DIM)
-        )
+        else Text.assemble(("UNTRUSTED", f"bold {C_UNKNOWN}"), (" (T to trust)", C_DIM))
     )
 
     grid.add_row(
         "Process:",
         Text.assemble((proc, "bold"), (f" (PID {pid})", C_DIM)),
+        "Signal:",
+        Text.assemble(_signal_badge(signal), (f"  ·  {status}", C_DIM)),
+    )
+    grid.add_row(
+        "Executable:",
+        exe_path,
         "Policy:",
         policy,
     )
-    grid.add_row("Executable:", exe_path, "Provider:", Text(provider, style=C_ACCENT))
     grid.add_row(
-        "Remote:", f"{hostname} ({remote_ip}:{remote_port})", "First Seen:", first_seen
+        "Remote:",
+        f"{hostname} ({remote_ip}:{remote_port})",
+        "Provider:",
+        Text(provider, style=C_ACCENT),
     )
     grid.add_row(
         "Local Ports:",
         local_ports_str,
-        "Sockets:",
-        str(selected_item.get("count", selected_item.get("hit_count", 1))),
+        "First Seen:",
+        Text.assemble(
+            (first_seen, C_TEXT),
+            (
+                f"  (x{selected_item.get('count', selected_item.get('hit_count', 1))})",
+                C_DIM,
+            ),
+        ),
     )
 
     return Panel(
         grid,
         title=f"[bold {C_CYAN}]SOCKET INSPECTOR[/] [{C_DIM}](Enter/Esc to close)[/]",
-        box=box.SQUARE,
+        title_align="left",
+        box=box.ROUNDED,
         border_style=C_CYAN,
         padding=(0, 1),
     )
 
 
-def _build_footer(state: TuiState, total_items: int) -> Group:
-    hints = [
-        ("↑/↓", "Select"),
-        ("Enter", "Inspect"),
-        ("T", "Trust/Untrust"),
-        ("F", "Filter"),
-        ("Tab", "Switch View"),
-        ("/", "Search"),
-        ("Space", "Pause"),
-    ]
+def _build_footer(
+    state: TuiState, total_items: int, terminal_width: int = 120
+) -> Group:
+    if terminal_width < 95:
+        hints = [
+            ("↑↓", "Move"),
+            ("Enter", "Inspect"),
+            ("T", "Trust"),
+            ("F", "Filter"),
+            ("E", "Engine"),
+            ("Q", "Quit"),
+        ]
+    elif terminal_width < 126:
+        hints = [
+            ("↑↓", "Move"),
+            ("Enter", "Inspect"),
+            ("T", "Trust"),
+            ("F", "Filter"),
+            ("Tab", "View"),
+            ("/", "Find"),
+            ("E", "Engine"),
+            ("Spc", "Pause"),
+            ("Q", "Quit"),
+        ]
+    else:
+        hints = [
+            ("↑/↓/j/k", "Select"),
+            ("PgUp/Dn", "Page"),
+            ("Enter", "Inspect"),
+            ("T", "Trust"),
+            ("F", "Filter"),
+            ("Tab", "View"),
+            ("/", "Search"),
+            ("E", "Engine"),
+            ("Space", "Pause"),
+            ("Q", "Quit"),
+        ]
 
     pills = Text()
     for i, (key, desc) in enumerate(hints):
@@ -521,8 +635,8 @@ def _build_footer(state: TuiState, total_items: int) -> Group:
         status.append(state.flash_message, style=f"bold {C_LOCKED}")
     else:
         status.append(
-            "Use ↑/↓ to navigate, E to switch engine, Enter to inspect, or '/' to search",
-            style=f"bold {C_LOCKED}",
+            "Ready — press E to switch engine, / to search, g/G for top/bottom, Q to quit",
+            style=C_DIM,
         )
 
     return Group(pills, status)
@@ -535,11 +649,13 @@ def build_dashboard(
     history_records: list[dict] | None = None,
     trusted_processes: set[str] | None = None,
     terminal_height: int = 32,
+    terminal_width: int = 120,
     interval: float = 1.0,
     engine_name: str = "python",
     scan_ms: float = 0.0,
     engine_transition_from: str = "",
     engine_transition_progress: float = 1.0,
+    error_message: str | None = None,
 ) -> Group:
     """Renders the Beacon TUI dashboard."""
     active_state = state or TuiState()
@@ -547,9 +663,11 @@ def build_dashboard(
     trusted_sorted = sorted(trusted_set)
 
     inspector_visible = active_state.inspector_open and active_state.view != "whitelist"
-    reserved_lines = 15
+    reserved_lines = 13
     if inspector_visible:
         reserved_lines += 6
+    if error_message:
+        reserved_lines += 3
     if active_state.view == "whitelist":
         reserved_lines += 1
 
@@ -574,7 +692,7 @@ def build_dashboard(
             0, min(active_state.selected_idx, max(0, total_items - 1))
         )
         subtitle = Text(
-            "~/.beacon/whitelist.json — Press T or click to remove process from trusted list",
+            "~/.beacon/whitelist.json  ·  Press [T] to remove selected process from trusted list",
             style=C_DIM,
         )
         body_panel = _build_whitelist_table(visible_whitelist, active_state, max_rows)
@@ -599,17 +717,80 @@ def build_dashboard(
             scan_ms=scan_ms,
             engine_transition_from=engine_transition_from,
             engine_transition_progress=engine_transition_progress,
+            terminal_width=terminal_width,
         ),
-        _build_filter_bar(active_state),
+        _build_filter_bar(active_state, terminal_width=terminal_width),
     ]
+    if error_message:
+        renderables.append(_build_error_banner(error_message))
     if subtitle is not None:
         renderables.append(subtitle)
     renderables.append(body_panel)
     if inspector_visible:
         renderables.append(_build_inspector(selected_item, trusted_set))
-    renderables.append(_build_footer(active_state, total_items))
+    renderables.append(_build_footer(active_state, total_items, terminal_width))
 
     return Group(*renderables)
+
+
+def print_connections_table(
+    connections: list[dict],
+    console: Console,
+    *,
+    engine_name: str = "python",
+    scan_ms: float = 0.0,
+    error_message: str | None = None,
+) -> None:
+    if error_message:
+        console.print(f"[bold red]⚠ {error_message}[/]")
+    if not connections:
+        if not error_message:
+            console.print("[yellow]No active outbound connections found.[/]")
+        return
+
+    accent = C_RUST_ACCENT if engine_name == "rust" else C_CYAN
+    title = (
+        f"Beacon Active Outbound Connections "
+        f"([{accent}]{engine_name}[/], {scan_ms:.2f}ms)"
+    )
+    table = Table(
+        title=title,
+        box=box.SIMPLE_HEAD,
+        header_style=f"bold {C_CYAN}",
+    )
+    table.add_column("PID", justify="right", style=C_DIM, min_width=6, no_wrap=True)
+    table.add_column(
+        "Process", style=f"bold {C_TEXT}", no_wrap=True, overflow="ellipsis"
+    )
+    table.add_column(
+        "Remote Target", style=C_CYAN, ratio=1, no_wrap=True, overflow="ellipsis"
+    )
+    table.add_column(
+        "Sockets", justify="center", style=C_DIM, min_width=7, no_wrap=True
+    )
+    table.add_column("State", style=C_DIM, min_width=11, no_wrap=True)
+    table.add_column("Signal", min_width=14, no_wrap=True)
+
+    for item in connections:
+        provider = f" [{item['provider']}]" if item.get("provider") else ""
+        host = item.get("hostname") or item["remote_ip"]
+        if host != item["remote_ip"]:
+            target = (
+                f"{host}{provider} [dim]({item['remote_ip']}:{item['remote_port']})[/]"
+            )
+        else:
+            target = f"{item['remote_ip']}:{item['remote_port']}{provider}"
+
+        table.add_row(
+            str(item.get("pid", "-")),
+            item["process"],
+            target,
+            f"x{item.get('count', 1)}",
+            item.get("status", "-"),
+            _signal_badge(item.get("signal", "STANDBY")),
+        )
+
+    console.print(table)
 
 
 def print_history_table(records: list[dict], console: Console) -> None:

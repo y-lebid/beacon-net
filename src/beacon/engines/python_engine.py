@@ -8,10 +8,18 @@ from beacon.engines.base import RawSocket
 class PythonEngine:
     name = "python"
 
+    def __init__(self) -> None:
+        self.last_error: str | None = None
+
     def scan_sockets(self) -> list[RawSocket]:
+        self.last_error = None
         try:
             connections = psutil.net_connections(kind="inet")
         except (psutil.AccessDenied, PermissionError):
+            self.last_error = (
+                "Permission denied reading system sockets. "
+                "Run with elevated privileges or switch to Rust engine (E)."
+            )
             return []
 
         results: list[RawSocket] = []

@@ -43,6 +43,14 @@ beacon --engine rust
 
 `auto` is the default. It selects Rust when the native extension is installed and otherwise uses Python. PyPI provides native Rust wheels for Windows and Linux on x64 and ARM64; pip selects a compatible wheel automatically. Source installs build the extension with Rust and maturin.
 
+For non-interactive snapshots or scripting:
+
+```console
+beacon --once
+beacon --json
+beacon --history --json
+```
+
 ## Engine switch
 
 Press `E` in the live terminal view to switch between Python and Rust during a session. Beacon scans immediately with the selected engine. Rust must be available as a native extension.

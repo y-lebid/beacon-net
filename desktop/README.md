@@ -25,7 +25,7 @@ For a local install-flow check (build, run the installer, verify the desktop sho
 
 To only create the installer, run `.\desktop\build-installer.ps1`.
 
-On Linux, `npm run tauri build` creates AppImage and Debian packages. The release workflow builds only Beacon Desktop (Rust backend plus its bundled UI), independently of the Python CLI and PyPI package. Push a `desktop-v*` tag to create desktop release assets.
+On Linux, `npm run tauri build` creates AppImage, Debian (`.deb`), and RPM (`.rpm`) packages. The release workflow builds only Beacon Desktop (Rust backend plus its bundled UI), independently of the Python CLI and PyPI package. Push a `desktop-v*` tag to publish Windows (`x64`/`ARM64` setup and portable `.exe`) and Linux (`x64`/`ARM64` `.deb`, `.rpm`, `.AppImage`, `.tar.gz`) release assets; updater signatures are stored separately in the `desktop-latest` manifest.
 
 The Tauri development command launches the app with Vite. To run the packaged release executable without Vite, build it with `npm run tauri build`, then launch `src-tauri/target/release/beacon-desktop.exe` on Windows.
 

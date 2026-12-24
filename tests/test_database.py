@@ -172,3 +172,26 @@ def test_legacy_case_variants_are_merged(tmp_path):
 def test_history_limit_must_be_positive(db):
     with pytest.raises(ValueError, match="positive"):
         db.get_recent_history(limit=0)
+
+
+def test_first_seen_cache_is_reused_and_reset_on_clear(db):
+    entry = {
+        "process": "chrome.exe",
+        "remote_ip": "1.1.1.1",
+        "hostname": "one.one.one.one",
+        "remote_port": 443,
+        "signal": "LOCKED",
+        "count": 1,
+    }
+    first_res = db.record_scan([dict(entry)])
+    first_seen = first_res[0]["first_seen"]
+    assert first_seen is not None
+    assert first_res[0]["is_new"] is True
+
+    second_res = db.record_scan([dict(entry)])
+    assert second_res[0]["is_new"] is False
+    assert second_res[0]["first_seen"] == first_seen
+
+    db.clear()
+    after_clear = db.record_scan([dict(entry)])
+    assert after_clear[0]["is_new"] is True

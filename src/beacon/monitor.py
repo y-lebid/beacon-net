@@ -1,9 +1,7 @@
 import ipaddress
-import json
-import subprocess
-import sys
+import socket
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from beacon.engines import ScanEngine, get_engine
 
@@ -11,7 +9,6 @@ from beacon.engines import ScanEngine, get_engine
 class NetworkMonitor:
     """Collects active outbound sockets, resolves PTR records, and classifies signals."""
 
-    DNS_LOOKUP_TIMEOUT = 3.0
     DNS_SUCCESS_TTL = 3600.0
     DNS_FAILURE_TTL = 300.0
     MAX_PENDING_DNS_LOOKUPS = 256
@@ -56,6 +53,78 @@ class NetworkMonitor:
             "msftconnecttest.com",
             "msftncsi.com",
         ),
+        "Amazon AWS": (
+            "amazonaws.com",
+            "cloudfront.net",
+            "aws.amazon.com",
+            "amazon.com",
+        ),
+        "GitHub": (
+            "github.com",
+            "githubusercontent.com",
+            "githubassets.com",
+            "github.io",
+        ),
+        "Fastly": (
+            "fastly.net",
+            "fastlylb.net",
+            "fastly.com",
+        ),
+        "Akamai": (
+            "akamai.net",
+            "akamaiedge.net",
+            "akamaitechnologies.com",
+            "edgekey.net",
+            "edgesuite.net",
+        ),
+        "Apple": (
+            "apple.com",
+            "icloud.com",
+            "mzstatic.com",
+            "aaplimg.com",
+            "apple-dns.net",
+        ),
+        "Meta": (
+            "facebook.com",
+            "fbcdn.net",
+            "instagram.com",
+            "cdninstagram.com",
+            "whatsapp.net",
+            "whatsapp.com",
+            "meta.com",
+        ),
+        "Steam": (
+            "steampowered.com",
+            "steamcommunity.com",
+            "steamcontent.com",
+            "steamserver.net",
+            "steamstatic.com",
+            "valvesoftware.com",
+        ),
+        "Telegram": (
+            "telegram.org",
+            "t.me",
+            "tdesktop.com",
+            "telegra.ph",
+        ),
+        "DigitalOcean": (
+            "digitalocean.com",
+            "digitaloceanspaces.com",
+        ),
+        "Hetzner": (
+            "hetzner.com",
+            "hetzner.de",
+            "your-server.de",
+        ),
+        "Oracle Cloud": (
+            "oraclecloud.com",
+            "oracle.com",
+        ),
+        "Twitch": (
+            "twitch.tv",
+            "ttvnw.net",
+            "jtvnw.net",
+        ),
     }
 
     def __init__(
@@ -71,10 +140,13 @@ class NetworkMonitor:
             get_engine(engine) if isinstance(engine, str) else engine
         )
         self.last_scan_ms: float = 0.0
+        self.last_error: str | None = None
         self._dns_cache: dict[str, str] = {}
         self._dns_cache_expiry: dict[str, float] = {}
         self._pending_lookups: set[str] = set()
-        self._executor = ThreadPoolExecutor(max_workers=max_dns_workers)
+        self._dns_lock = threading.Lock()
+        self._dns_semaphore = threading.Semaphore(max(1, max_dns_workers))
+        self._shutdown_event = threading.Event()
 
     @property
     def engine_name(self) -> str:
@@ -92,56 +164,60 @@ class NetworkMonitor:
         }
 
     def shutdown(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        self._shutdown_event.set()
 
     def _resolve_worker(self, ip: str) -> None:
         try:
-            result = subprocess.run(
-                self._dns_helper_command(ip),
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=self.DNS_LOOKUP_TIMEOUT,
-            )
-            hostname = json.loads(result.stdout).rstrip(".")
-            self._dns_cache[ip] = hostname or ip
-            self._dns_cache_expiry[ip] = time.monotonic() + self.DNS_SUCCESS_TTL
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
-            self._dns_cache[ip] = ip
-            self._dns_cache_expiry[ip] = time.monotonic() + self.DNS_FAILURE_TTL
-        finally:
-            self._pending_lookups.discard(ip)
-        if len(self._dns_cache) > self.MAX_DNS_CACHE_ENTRIES:
-            oldest_ip = next(iter(self._dns_cache))
-            self._dns_cache.pop(oldest_ip, None)
-            self._dns_cache_expiry.pop(oldest_ip, None)
+            with self._dns_semaphore:
+                if self._shutdown_event.is_set():
+                    return
+                try:
+                    hostname = socket.gethostbyaddr(ip)[0].rstrip(".")
+                    resolved = hostname or ip
+                    ttl = self.DNS_SUCCESS_TTL
+                except OSError:
+                    resolved = ip
+                    ttl = self.DNS_FAILURE_TTL
 
-    @staticmethod
-    def _dns_helper_command(ip: str) -> list[str]:
-        if getattr(sys, "frozen", False):
-            return [sys.executable, "--beacon-internal-resolve-ip", ip]
-        return [
-            sys.executable,
-            "-c",
-            "import json, socket, sys; print(json.dumps(socket.gethostbyaddr(sys.argv[1])[0]))",
-            ip,
-        ]
+                with self._dns_lock:
+                    self._dns_cache[ip] = resolved
+                    self._dns_cache_expiry[ip] = time.monotonic() + ttl
+                    if len(self._dns_cache) > self.MAX_DNS_CACHE_ENTRIES:
+                        oldest_ip = next(iter(self._dns_cache))
+                        self._dns_cache.pop(oldest_ip, None)
+                        self._dns_cache_expiry.pop(oldest_ip, None)
+        finally:
+            with self._dns_lock:
+                self._pending_lookups.discard(ip)
 
     def get_hostname(self, ip: str) -> str:
         if not self.resolve_dns:
             return ip
-        if ip in self._dns_cache:
-            expiry = self._dns_cache_expiry.get(ip)
-            if expiry is None or expiry > time.monotonic():
-                return self._dns_cache[ip]
-        self._dns_cache.pop(ip, None)
-        self._dns_cache_expiry.pop(ip, None)
-        if (
-            ip not in self._pending_lookups
-            and len(self._pending_lookups) < self.MAX_PENDING_DNS_LOOKUPS
-        ):
-            self._pending_lookups.add(ip)
-            self._executor.submit(self._resolve_worker, ip)
+
+        should_start = False
+        with self._dns_lock:
+            if ip in self._dns_cache:
+                expiry = self._dns_cache_expiry.get(ip)
+                if expiry is None or expiry > time.monotonic():
+                    return self._dns_cache[ip]
+            self._dns_cache.pop(ip, None)
+            self._dns_cache_expiry.pop(ip, None)
+            if (
+                not self._shutdown_event.is_set()
+                and ip not in self._pending_lookups
+                and len(self._pending_lookups) < self.MAX_PENDING_DNS_LOOKUPS
+            ):
+                self._pending_lookups.add(ip)
+                should_start = True
+
+        if should_start:
+            threading.Thread(
+                target=self._resolve_worker,
+                args=(ip,),
+                name=f"beacon-dns-{ip}",
+                daemon=True,
+            ).start()
+
         return ip
 
     @classmethod
@@ -185,6 +261,7 @@ class NetworkMonitor:
         t0 = time.perf_counter()
         raw_sockets = self.engine.scan_sockets()
         self.last_scan_ms = (time.perf_counter() - t0) * 1000.0
+        self.last_error = getattr(self.engine, "last_error", None)
 
         for sock in raw_sockets:
             if sock.status == "TIME_WAIT" or self.is_non_public_ip(sock.remote_ip):

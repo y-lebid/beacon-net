@@ -136,3 +136,49 @@ def test_missing_rust_engine_is_reported_without_crashing(monkeypatch):
     monitor.set_engine = fail
     assert cli._handle_key("e", state, [], [], set(), 1.0, monitor)[1]
     assert state.flash_message == "Rust engine unavailable"
+
+
+def test_extended_navigation_keys_and_clamping():
+    rows = sample_connections()
+    state = TuiState()
+
+    assert cli._handle_key("j", state, rows, [], set(), 1.0)[1]
+    assert state.selected_idx == 1
+    assert cli._handle_key("k", state, rows, [], set(), 1.0)[1]
+    assert state.selected_idx == 0
+
+    assert cli._handle_key("G", state, rows, [], set(), 1.0)[1]
+    assert state.selected_idx == len(rows) - 1
+    # DOWN at the bottom clamps and does not trigger unnecessary redraw
+    assert cli._handle_key("DOWN", state, rows, [], set(), 1.0)[1] is False
+    assert state.selected_idx == len(rows) - 1
+
+    assert cli._handle_key("g", state, rows, [], set(), 1.0)[1]
+    assert state.selected_idx == 0
+
+    assert cli._handle_key("PGDN", state, rows, [], set(), 1.0, page_size=2)[1]
+    assert state.selected_idx == 2
+    assert cli._handle_key("PGUP", state, rows, [], set(), 1.0, page_size=2)[1]
+    assert state.selected_idx == 0
+
+    assert cli._handle_key("RIGHT", state, rows, sample_history(), set(), 1.0)[1]
+    assert state.view == "history"
+    assert cli._handle_key("LEFT", state, rows, sample_history(), set(), 1.0)[1]
+    assert state.view == "live"
+
+
+def test_dashboard_renders_narrow_and_with_error_banner():
+    state = TuiState(view="live", selected_idx=0, inspector_open=True)
+    rendered = ui.build_dashboard(
+        sample_connections(),
+        state=state,
+        trusted_processes={"chrome.exe"},
+        terminal_height=28,
+        terminal_width=78,
+        interval=1.0,
+        engine_name="rust",
+        scan_ms=0.85,
+        error_message="Permission denied reading system sockets.",
+    )
+    assert rendered is not None
+

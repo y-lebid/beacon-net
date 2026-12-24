@@ -26,7 +26,7 @@ class ConnectionHistoryDB:
 
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
-        self._known_pairs: set[tuple[str, str, int]] = set()
+        self._first_seen_cache: dict[tuple[str, str, int], str] = {}
         try:
             self._init_schema()
             self._migrate_legacy_schema()
@@ -89,12 +89,14 @@ class ConnectionHistoryDB:
                 )
 
     def _load_baseline(self) -> None:
-        """Loads previously seen (process, ip, port) tuples into memory for O(1) anomaly checks."""
+        """Loads previously seen (process, ip, port) first_seen timestamps into memory."""
         cursor = self._conn.execute(
-            "SELECT process, remote_ip, remote_port FROM connection_history;"
+            "SELECT process, remote_ip, remote_port, first_seen FROM connection_history;"
         )
-        self._known_pairs = {
-            (row["process"].lower(), row["remote_ip"], row["remote_port"])
+        self._first_seen_cache = {
+            (row["process"].lower(), row["remote_ip"], row["remote_port"]): row[
+                "first_seen"
+            ]
             for row in cursor.fetchall()
         }
 
@@ -176,7 +178,7 @@ class ConnectionHistoryDB:
         pairs_in_scan: set[tuple[str, str, int]] = set()
         for item in connections:
             pair = (item["process"].lower(), item["remote_ip"], item["remote_port"])
-            is_new = pair not in self._known_pairs and pair not in pairs_in_scan
+            is_new = pair not in self._first_seen_cache and pair not in pairs_in_scan
             item["is_new"] = is_new
             pairs_in_scan.add(pair)
 
@@ -196,14 +198,12 @@ class ConnectionHistoryDB:
         with self._conn:
             self._conn.executemany(upsert_sql, rows_to_upsert)
 
-        self._known_pairs.update(pairs_in_scan)
+        for pair in pairs_in_scan:
+            self._first_seen_cache.setdefault(pair, now)
 
         for item in connections:
-            row = self._conn.execute(
-                "SELECT first_seen FROM connection_history WHERE process = ? AND remote_ip = ? AND remote_port = ?;",
-                (item["process"].lower(), item["remote_ip"], item["remote_port"]),
-            ).fetchone()
-            item["first_seen"] = row["first_seen"] if row else None
+            pair = (item["process"].lower(), item["remote_ip"], item["remote_port"])
+            item["first_seen"] = self._first_seen_cache.get(pair)
 
         return connections
 
@@ -241,7 +241,7 @@ class ConnectionHistoryDB:
         """Removes all stored connection history and resets the in-memory baseline."""
         with self._conn:
             self._conn.execute("DELETE FROM connection_history;")
-        self._known_pairs.clear()
+        self._first_seen_cache.clear()
 
     def close(self) -> None:
         self._conn.close()
