@@ -20,7 +20,14 @@ Beacon is a local network visibility tool. Its terminal app shows outbound conne
 
 ## Download
 
-Install the terminal package from PyPI:
+Install the terminal package from PyPI (recommended with `pipx`):
+
+```console
+pipx install beacon-net
+beacon
+```
+
+Or with `pip`:
 
 ```console
 python -m pip install beacon-net
@@ -48,6 +55,11 @@ Beacon Desktop is a separate native application with a React interface inside Ta
 
 ![Beacon Desktop live radar and connection inspector](assets/desktop.png)
 
+Download prebuilt packages from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
+
+- **Windows (`x64` / `ARM64`):** installer (`-setup.exe`) and portable (`-portable.exe`)
+- **Linux (`x64` / `ARM64`):** `.deb` and `.rpm` (recommended for desktop shortcuts and in-app updates), plus portable `.AppImage` and `.tar.gz`
+
 To run the desktop app locally, install Node.js LTS, Rust, and the Windows WebView2 runtime, then run:
 
 ```console
@@ -56,7 +68,7 @@ npm install
 npm run tauri dev
 ```
 
-The first run downloads the JavaScript and Rust dependencies. Build the Windows executable and installer with `npm run tauri build`. Linux builds produce AppImage and Debian packages. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
+The first run downloads the JavaScript and Rust dependencies. Build the Windows executable and installer with `npm run tauri build`. Linux builds produce AppImage, Debian (`.deb`), and RPM (`.rpm`) packages. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
 
 ## Local data
 

@@ -10,7 +10,16 @@ permissions:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    name: Build Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,28 +37,49 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles nsis
-      - name: Stage Windows release assets
+      - name: Stage Windows release assets and updater signatures
         shell: pwsh
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
+          $version = $env:GITHUB_REF_NAME -replace '^desktop-v', ''
+          $arch = '${{ matrix.arch }}'
           New-Item -ItemType Directory -Force release_assets | Out-Null
-          Copy-Item desktop/target/release/beacon-desktop.exe release_assets/Beacon-Desktop-Windows-x64.exe
+          New-Item -ItemType Directory -Force updater_sigs | Out-Null
           $setup = Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          Copy-Item $setup.FullName release_assets/Beacon-Desktop-Windows-Setup.exe
+          Copy-Item $setup.FullName "release_assets/Beacon-$version-windows-$arch-setup.exe"
+          Copy-Item desktop/target/release/beacon-desktop.exe "release_assets/Beacon-$version-windows-$arch-portable.exe"
           $sig = Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe.sig -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($sig) { Copy-Item $sig.FullName release_assets/Beacon-Desktop-Windows-Setup.exe.sig }
+          if ($sig) { Copy-Item $sig.FullName "updater_sigs/Beacon-$version-windows-$arch-setup.exe.sig" }
       - uses: actions/upload-artifact@v4
         with:
-          name: beacon-desktop-windows-x64
+          name: release-windows-${{ matrix.arch }}
           path: release_assets/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigs-windows-${{ matrix.arch }}
+          path: updater_sigs/*
+          if-no-files-found: ignore
 
   build-linux:
-    runs-on: ubuntu-22.04
+    name: Build Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x64
+            fuse_pkg: libfuse2
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            fuse_pkg: libfuse2t64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Tauri system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl wget file libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev libfuse2 rpm
+          sudo apt-get install -y build-essential curl wget file libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev ${{ matrix.fuse_pkg }} rpm
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -62,94 +92,152 @@ jobs:
       - name: Build desktop Linux packages
         working-directory: desktop
         env:
+          NO_STRIP: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles appimage,deb,rpm
-      - name: Stage Linux release assets
+      - name: Stage Linux release assets and updater signatures
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
-          mkdir -p release_assets
-          cp desktop/target/release/bundle/appimage/*.AppImage release_assets/Beacon-Desktop-Linux-x64.AppImage
+          VERSION="${GITHUB_REF_NAME#desktop-v}"
+          ARCH="${{ matrix.arch }}"
+          mkdir -p release_assets updater_sigs
+
+          cp desktop/target/release/bundle/appimage/*.AppImage "release_assets/Beacon-${VERSION}-linux-${ARCH}.AppImage"
           if ls desktop/target/release/bundle/appimage/*.AppImage.sig >/dev/null 2>&1; then
-            cp desktop/target/release/bundle/appimage/*.AppImage.sig release_assets/Beacon-Desktop-Linux-x64.AppImage.sig
+            cp desktop/target/release/bundle/appimage/*.AppImage.sig "updater_sigs/Beacon-${VERSION}-linux-${ARCH}.AppImage.sig"
           fi
-          cp desktop/target/release/bundle/deb/*.deb release_assets/Beacon-Desktop-Linux-x64.deb
+
+          cp desktop/target/release/bundle/deb/*.deb "release_assets/Beacon-${VERSION}-linux-${ARCH}.deb"
           if ls desktop/target/release/bundle/deb/*.deb.sig >/dev/null 2>&1; then
-            cp desktop/target/release/bundle/deb/*.deb.sig release_assets/Beacon-Desktop-Linux-x64.deb.sig
+            cp desktop/target/release/bundle/deb/*.deb.sig "updater_sigs/Beacon-${VERSION}-linux-${ARCH}.deb.sig"
           fi
-          cp desktop/target/release/bundle/rpm/*.rpm release_assets/Beacon-Desktop-Linux-x64.rpm
+
+          cp desktop/target/release/bundle/rpm/*.rpm "release_assets/Beacon-${VERSION}-linux-${ARCH}.rpm"
           if ls desktop/target/release/bundle/rpm/*.rpm.sig >/dev/null 2>&1; then
-            cp desktop/target/release/bundle/rpm/*.rpm.sig release_assets/Beacon-Desktop-Linux-x64.rpm.sig
+            cp desktop/target/release/bundle/rpm/*.rpm.sig "updater_sigs/Beacon-${VERSION}-linux-${ARCH}.rpm.sig"
           fi
+
+          PKG_DIR="Beacon-${VERSION}-linux-${ARCH}"
+          rm -rf "$PKG_DIR"
+          mkdir -p "$PKG_DIR"
+          cp desktop/target/release/beacon-desktop "$PKG_DIR/beacon-desktop"
+          chmod +x "$PKG_DIR/beacon-desktop"
+          cp desktop/public/beacon-taskbar-icon.png "$PKG_DIR/beacon.png"
+          cp LICENSE "$PKG_DIR/LICENSE"
+          tar -czf "release_assets/${PKG_DIR}.tar.gz" "$PKG_DIR"
+          rm -rf "$PKG_DIR"
       - uses: actions/upload-artifact@v4
         with:
-          name: beacon-desktop-linux-x64
+          name: release-linux-${{ matrix.arch }}
           path: release_assets/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigs-linux-${{ matrix.arch }}
+          path: updater_sigs/*
+          if-no-files-found: ignore
 
   publish:
     needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download release assets
+        uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: release_assets
           merge-multiple: true
-      - name: Generate updater latest.json
-        id: updater
+      - name: Download updater signatures
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sigs-*
+          path: updater_sigs
+          merge-multiple: true
+      - name: Prepare release metadata and notes
+        id: meta
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           VERSION="${GITHUB_REF_NAME#desktop-v}"
-          BASE_URL="https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}"
-          WIN_SIG=""
-          LIN_SIG=""
-          [ -f release_assets/Beacon-Desktop-Windows-Setup.exe.sig ] && WIN_SIG=$(cat release_assets/Beacon-Desktop-Windows-Setup.exe.sig)
-          [ -f release_assets/Beacon-Desktop-Linux-x64.AppImage.sig ] && LIN_SIG=$(cat release_assets/Beacon-Desktop-Linux-x64.AppImage.sig)
+          IS_PRERELEASE="false"
+          case "$GITHUB_REF_NAME" in
+            *rc*|*beta*|*alpha*) IS_PRERELEASE="true" ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          cat > release_body.md <<EOF
+          ## Download
+
+          | Platform | Architecture | Packages |
+          | --- | --- | --- |
+          | Windows | x64 | \`Beacon-${VERSION}-windows-x64-setup.exe\` (installer), \`Beacon-${VERSION}-windows-x64-portable.exe\` (portable) |
+          | Windows | ARM64 | \`Beacon-${VERSION}-windows-arm64-setup.exe\` (installer), \`Beacon-${VERSION}-windows-arm64-portable.exe\` (portable) |
+          | Linux | x64 | \`Beacon-${VERSION}-linux-x64.deb\`, \`Beacon-${VERSION}-linux-x64.rpm\`, \`Beacon-${VERSION}-linux-x64.AppImage\`, \`Beacon-${VERSION}-linux-x64.tar.gz\` |
+          | Linux | ARM64 | \`Beacon-${VERSION}-linux-arm64.deb\`, \`Beacon-${VERSION}-linux-arm64.rpm\`, \`Beacon-${VERSION}-linux-arm64.AppImage\`, \`Beacon-${VERSION}-linux-arm64.tar.gz\` |
+
+          > **Linux tip:** \`.deb\` (Ubuntu/Debian/Mint) and \`.rpm\` (Fedora/RHEL/openSUSE) are recommended for automatic desktop shortcuts and in-app updates. \`.AppImage\` and \`.tar.gz\` are provided as portable options.
+          EOF
+      - name: Generate updater latest.json
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          mkdir -p updater_sigs updater
           python3 - <<'PY'
           import json, os
           from datetime import datetime, timezone
-          version = os.environ.get("VERSION") or "${{ github.ref_name }}".removeprefix("desktop-v")
-          base = f"https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          version = tag.removeprefix("desktop-v")
+          base = f"https://github.com/{repo}/releases/download/{tag}"
           platforms = {}
-          if os.path.exists("release_assets/Beacon-Desktop-Windows-Setup.exe.sig"):
-              platforms["windows-x86_64"] = {
-                  "signature": open("release_assets/Beacon-Desktop-Windows-Setup.exe.sig").read().strip(),
-                  "url": f"{base}/Beacon-Desktop-Windows-Setup.exe",
-              }
-          if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.AppImage.sig"):
-              entry = {
-                  "signature": open("release_assets/Beacon-Desktop-Linux-x64.AppImage.sig").read().strip(),
-                  "url": f"{base}/Beacon-Desktop-Linux-x64.AppImage",
-              }
-              platforms["linux-x86_64"] = entry
-              platforms["linux-x86_64-appimage"] = entry
-          if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.rpm.sig"):
-              platforms["linux-x86_64-rpm"] = {
-                  "signature": open("release_assets/Beacon-Desktop-Linux-x64.rpm.sig").read().strip(),
-                  "url": f"{base}/Beacon-Desktop-Linux-x64.rpm",
-              }
-          if os.path.exists("release_assets/Beacon-Desktop-Linux-x64.deb.sig"):
-              platforms["linux-x86_64-deb"] = {
-                  "signature": open("release_assets/Beacon-Desktop-Linux-x64.deb.sig").read().strip(),
-                  "url": f"{base}/Beacon-Desktop-Linux-x64.deb",
-              }
+
+          def add_entry(keys, filename):
+              sig_path = os.path.join("updater_sigs", f"{filename}.sig")
+              if os.path.exists(sig_path):
+                  entry = {
+                      "signature": open(sig_path, encoding="utf-8").read().strip(),
+                      "url": f"{base}/{filename}",
+                  }
+                  for key in keys:
+                      platforms[key] = entry
+
+          add_entry(["windows-x86_64"], f"Beacon-{version}-windows-x64-setup.exe")
+          add_entry(["windows-aarch64"], f"Beacon-{version}-windows-arm64-setup.exe")
+
+          add_entry(["linux-x86_64", "linux-x86_64-appimage"], f"Beacon-{version}-linux-x64.AppImage")
+          add_entry(["linux-x86_64-deb"], f"Beacon-{version}-linux-x64.deb")
+          add_entry(["linux-x86_64-rpm"], f"Beacon-{version}-linux-x64.rpm")
+
+          add_entry(["linux-aarch64", "linux-aarch64-appimage"], f"Beacon-{version}-linux-arm64.AppImage")
+          add_entry(["linux-aarch64-deb"], f"Beacon-{version}-linux-arm64.deb")
+          add_entry(["linux-aarch64-rpm"], f"Beacon-{version}-linux-arm64.rpm")
+
           manifest = {
               "version": version,
               "notes": f"Beacon Desktop {version}",
               "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "platforms": platforms,
           }
-          with open("release_assets/latest.json", "w") as f:
+          with open("updater/latest.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
           PY
-      - uses: softprops/action-gh-release@v2
+      - name: Publish Desktop GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
+          name: Beacon Desktop v${{ steps.meta.outputs.version }}
+          body_path: release_body.md
           files: release_assets/*
-          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
-          make_latest: false
+          make_latest: ${{ steps.meta.outputs.is_prerelease != 'true' }}
       - name: Update desktop-latest updater manifest
-        if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'alpha') }}
+        if: ${{ steps.meta.outputs.is_prerelease != 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: desktop-latest
           name: Beacon Desktop Latest Manifest
-          files: release_assets/latest.json
+          files: updater/latest.json
           make_latest: false

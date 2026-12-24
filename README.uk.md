@@ -20,7 +20,14 @@ Beacon — локальний інструмент для перегляду в�
 
 ## Встановлення
 
-Встановіть термінальний пакет із PyPI:
+Встановіть термінальний пакет із PyPI (рекомендовано через `pipx`):
+
+```console
+pipx install beacon-net
+beacon
+```
+
+Або через `pip`:
 
 ```console
 python -m pip install beacon-net
@@ -48,6 +55,11 @@ Beacon Desktop — окрема програма з інтерфейсом React
 
 ![Beacon Desktop: live radar та інспектор з’єднання](assets/desktop.png)
 
+Завантажуйте готові збірки на сторінці [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
+
+- **Windows (`x64` / `ARM64`):** інсталятор (`-setup.exe`) і портативна версія (`-portable.exe`)
+- **Linux (`x64` / `ARM64`):** `.deb` та `.rpm` (рекомендовано для автоярлика та автооновлень), а також портативні `.AppImage` і `.tar.gz`
+
 Для локального запуску потрібні Node.js LTS, Rust і WebView2 у Windows:
 
 ```console
@@ -56,7 +68,7 @@ npm install
 npm run tauri dev
 ```
 
-Збірка для Windows створює executable та інсталятор. Linux-збірка створює AppImage і Debian-пакет. Пакування desktop-програми відокремлене від CLI та PyPI.
+Збірка для Windows створює executable та інсталятор. Linux-збірка створює AppImage, Debian (`.deb`) та RPM (`.rpm`) пакети. Пакування desktop-програми відокремлене від CLI та PyPI.
 
 ## Локальні дані
 

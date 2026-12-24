@@ -1,12 +1,21 @@
-# Beacon
+# Beacon CLI
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/beacon-banner.png" alt="Beacon — outbound network visibility" width="100%">
 </p>
 
-Beacon is a local network visibility tool. Its terminal app shows outbound connections by process, destination, port, and connection state.
+Beacon CLI is a local terminal tool for outbound network visibility. It shows active outbound connections by process, destination, port, and connection state.
 
 ## Install
+
+Recommended (isolated CLI install with `pipx`):
+
+```console
+pipx install beacon-net
+beacon
+```
+
+Or install with `pip`:
 
 ```console
 python -m pip install beacon-net
@@ -28,20 +37,13 @@ Press `E` in the live terminal view to switch between Python and Rust during a s
 
 ![Beacon terminal switching between Python and Rust engines; IP addresses are hidden](https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/engine-switch-python-rust.gif)
 
-## Desktop application
+## Local data
 
-Beacon Desktop is a separate native application with a React interface inside Tauri 2. Socket scanning, classification, trust storage, and SQLite history run in Rust. The terminal package remains a separate Python application.
+The trust list and connection history are stored under `~/.beacon` (on Windows, `%USERPROFILE%\.beacon`). Beacon observes socket metadata; it does not block network traffic.
 
-![Beacon Desktop live radar and connection inspector](https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/desktop.jpg)
-
-## Source and documentation
+## Source and links
 
 - [English README](https://github.com/y-lebid/beacon-net/blob/master/README.md)
 - [Ukrainian README](https://github.com/y-lebid/beacon-net/blob/master/README.uk.md)
 - [GitHub Releases](https://github.com/y-lebid/beacon-net/releases)
-- [Desktop build guide](https://github.com/y-lebid/beacon-net/blob/master/desktop/README.md)
 - [License](https://github.com/y-lebid/beacon-net/blob/master/LICENSE)
-
-## Local data
-
-The trust list and connection history are stored under `~/.beacon` (on Windows, `%USERPROFILE%\.beacon`). Beacon observes socket metadata; it does not block network traffic.

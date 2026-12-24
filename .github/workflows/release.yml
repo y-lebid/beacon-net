@@ -1,4 +1,4 @@
-name: Build & Release Binaries
+name: Release CLI to PyPI
 
 on:
   push:
@@ -6,104 +6,9 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact_name: beacon-windows-x64.exe
-            binary_name: beacon.exe
-            archive: false
-          - os: windows-11-arm
-            artifact_name: beacon-windows-arm64.exe
-            binary_name: beacon.exe
-            archive: false
-          - os: ubuntu-latest
-            artifact_name: beacon-linux-x64.tar.gz
-            binary_name: beacon
-            archive: true
-          - os: ubuntu-24.04-arm
-            artifact_name: beacon-linux-arm64.tar.gz
-            binary_name: beacon
-            archive: true
-
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install package and PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install . pyinstaller
-
-      - name: Build standalone binary
-        run: |
-          pyinstaller --onefile --clean --name beacon --collect-submodules rich --hidden-import beacon.engines.rust_engine --hidden-import beacon._native_rust src/beacon/cli.py
-
-      - name: Smoke test binary
-        run: |
-          ./dist/${{ matrix.binary_name }} --help
-
-      - name: Package Windows executable
-        if: ${{ !matrix.archive }}
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path release_assets
-          Copy-Item "dist/${{ matrix.binary_name }}" "release_assets/${{ matrix.artifact_name }}"
-          Copy-Item "scripts/beacon.bat" "release_assets/beacon.bat"
-          Copy-Item README.md, README.uk.md, CHANGELOG.md, LICENSE "release_assets/"
-
-      - name: Package Linux tar.gz archive
-        if: ${{ matrix.archive }}
-        run: |
-          mkdir -p pkg_tmp release_assets
-          cp "dist/${{ matrix.binary_name }}" pkg_tmp/beacon
-          chmod +x pkg_tmp/beacon
-          cp README.md README.uk.md CHANGELOG.md LICENSE pkg_tmp/
-          (cd pkg_tmp && tar -czvf "../release_assets/${{ matrix.artifact_name }}" .)
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact_name }}
-          path: release_assets/*
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: all_assets
-          merge-multiple: true
-
-      - name: Generate SHA256 checksums
-        run: |
-          cd all_assets
-          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
-
-      - name: Attach binaries to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: all_assets/*
-          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, '-') }}
-          generate_release_notes: true
-          make_latest: false
-
   build-pypi-wheels:
     name: Build PyPI wheel (${{ matrix.os }})
     strategy:
@@ -159,3 +64,52 @@ jobs:
         with:
           packages-dir: dist
           skip-existing: true
+
+  publish-github-release:
+    name: Create PyPI-linked GitHub Release
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Prepare release metadata and notes
+        id: meta
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          IS_PRERELEASE="false"
+          case "$GITHUB_REF_NAME" in
+            *rc*|*beta*|*alpha*|*-*) IS_PRERELEASE="true" ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          cat > release_body.md <<EOF
+          **Beacon CLI \`${VERSION}\` is published on PyPI:** https://pypi.org/project/beacon-net/${VERSION}/
+
+          ## Install
+
+          \`\`\`console
+          pipx install beacon-net
+          \`\`\`
+
+          Or with pip:
+
+          \`\`\`console
+          python -m pip install beacon-net
+          beacon
+          \`\`\`
+
+          Native Rust wheels for Windows and Linux (\`x64\` and \`ARM64\`) are distributed directly through PyPI.
+
+          Looking for the GUI app? Download **Beacon Desktop** from the \`desktop-v*\` releases.
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Beacon CLI ${{ github.ref_name }}
+          body_path: release_body.md
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true
+          make_latest: false
