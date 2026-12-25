@@ -222,7 +222,7 @@ jobs:
 
           > **Linux tip:** \`.deb\` (Ubuntu/Debian/Mint) and \`.rpm\` (Fedora/RHEL/openSUSE) are recommended for automatic desktop shortcuts and in-app updates. \`.AppImage\` and \`.tar.gz\` are provided as portable options.
           >
-          > **macOS note:** Unsigned pre-release builds may trigger Gatekeeper on first launch. After dragging **Beacon.app** into **Applications**, run \`xattr -cr /Applications/Beacon.app\` once in Terminal.
+          > **macOS note:** Pre-release builds are ad-hoc signed (not notarized by Apple). After dragging **Beacon.app** into **Applications**, if Gatekeeper blocks the first launch, click **Open Anyway** in **System Settings → Privacy & Security** (or run \`xattr -cr /Applications/Beacon.app\` once in Terminal).
           EOF
       - name: Generate updater latest.json
         env:

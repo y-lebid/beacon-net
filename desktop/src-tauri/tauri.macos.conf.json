@@ -13,7 +13,7 @@
         "hiddenTitle": true,
         "trafficLightPosition": {
           "x": 16,
-          "y": 28
+          "y": 34
         },
         "resizable": true,
         "backgroundColor": "#0D0D0F"
@@ -21,6 +21,9 @@
     ]
   },
   "bundle": {
-    "icon": ["icons/icon.icns", "../public/beacon-taskbar-icon.png"]
+    "icon": ["icons/icon.icns", "../public/beacon-taskbar-icon.png"],
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }
