@@ -29,6 +29,7 @@ fn tcp_state_str(state: TcpState) -> &'static str {
         TcpState::LastAck => "LAST_ACK",
         TcpState::TimeWait => "TIME_WAIT",
         TcpState::DeleteTcb => "DELETE_TCB",
+        TcpState::Unknown => "UNKNOWN",
     }
 }
 
