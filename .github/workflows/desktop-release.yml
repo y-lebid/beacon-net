@@ -140,7 +140,7 @@ jobs:
 
   build-macos:
     name: Build macOS (arm64)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -149,6 +149,8 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
       - name: Install frontend dependencies
         working-directory: desktop
         run: npm ci
@@ -157,19 +159,20 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run tauri build -- --bundles app,dmg
+        run: npm run tauri build -- --target aarch64-apple-darwin --bundles app,dmg
       - name: Stage macOS release assets and updater signatures
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           VERSION="${GITHUB_REF_NAME#desktop-v}"
+          BUNDLE_DIR="desktop/target/aarch64-apple-darwin/release/bundle"
           mkdir -p release_assets updater_sigs
-          cp desktop/target/release/bundle/dmg/*.dmg "release_assets/Beacon-${VERSION}-macos-arm64.dmg"
-          if ls desktop/target/release/bundle/macos/*.app.tar.gz >/dev/null 2>&1; then
-            cp desktop/target/release/bundle/macos/*.app.tar.gz "release_assets/Beacon-${VERSION}-macos-arm64.app.tar.gz"
+          cp "${BUNDLE_DIR}/dmg/"*.dmg "release_assets/Beacon-${VERSION}-macos-arm64.dmg"
+          if ls "${BUNDLE_DIR}/macos/"*.app.tar.gz >/dev/null 2>&1; then
+            cp "${BUNDLE_DIR}/macos/"*.app.tar.gz "release_assets/Beacon-${VERSION}-macos-arm64.app.tar.gz"
           fi
-          if ls desktop/target/release/bundle/macos/*.app.tar.gz.sig >/dev/null 2>&1; then
-            cp desktop/target/release/bundle/macos/*.app.tar.gz.sig "updater_sigs/Beacon-${VERSION}-macos-arm64.app.tar.gz.sig"
+          if ls "${BUNDLE_DIR}/macos/"*.app.tar.gz.sig >/dev/null 2>&1; then
+            cp "${BUNDLE_DIR}/macos/"*.app.tar.gz.sig "updater_sigs/Beacon-${VERSION}-macos-arm64.app.tar.gz.sig"
           fi
       - uses: actions/upload-artifact@v4
         with:
