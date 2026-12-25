@@ -67,6 +67,7 @@ Beacon Desktop — окрема програма з інтерфейсом React
 
 - **Windows (`x64` / `ARM64`):** інсталятор (`-setup.exe`) і портативна версія (`-portable.exe`)
 - **Linux (`x64` / `ARM64`):** `.deb` та `.rpm` (рекомендовано для автоярлика та автооновлень), а також портативні `.AppImage` і `.tar.gz`
+- **macOS (`Apple Silicon` / `Intel`):** образ `.dmg` (`Beacon-*-macos-arm64.dmg`, `Beacon-*-macos-x64.dmg`). Збірки мають ad-hoc підпис; якщо під час першого запуску Gatekeeper блокує програму, натисніть **Open Anyway** у **System Settings → Privacy & Security** (або виконайте `xattr -cr /Applications/Beacon.app`).
 
 Для локального запуску потрібні Node.js LTS, Rust і WebView2 у Windows:
 
@@ -76,7 +77,7 @@ npm install
 npm run tauri dev
 ```
 
-Збірка для Windows створює executable та інсталятор. Linux-збірка створює AppImage, Debian (`.deb`) та RPM (`.rpm`) пакети. Пакування desktop-програми відокремлене від CLI та PyPI.
+Збірка для Windows створює executable та інсталятор. Linux-збірка створює AppImage, Debian (`.deb`) та RPM (`.rpm`) пакети. macOS-збірка створює `.app` та `.dmg` інсталятори. Пакування desktop-програми відокремлене від CLI та PyPI.
 
 ## Локальні дані
 

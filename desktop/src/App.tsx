@@ -404,7 +404,7 @@ function App() {
             <div className="engine-method"><LockKeyhole size={14} /><span>{t.sidebar.engineMethod}</span></div>
           </div>
           <div className="sidebar-footer">
-            <span className="local-label">Beacon v0.3.0-beta.3</span>
+            <span className="local-label">Beacon v0.3.0</span>
             <button
               type="button"
               className="icon-button sidebar-toggle"

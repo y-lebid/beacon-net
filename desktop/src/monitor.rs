@@ -487,46 +487,80 @@ fn trust_lookup_candidates(process: &str) -> Vec<String> {
     candidates
 }
 
+fn default_trusted() -> &'static [&'static str] {
+    #[cfg(target_os = "windows")]
+    {
+        &[
+            "chrome.exe",
+            "msedge.exe",
+            "firefox.exe",
+            "code.exe",
+            "discord.exe",
+            "telegram.exe",
+            "steam.exe",
+            "steamwebhelper.exe",
+            "svchost.exe",
+            "brave.exe",
+            "cursor.exe",
+            "slack.exe",
+            "spotify.exe",
+            "zoom.exe",
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            "google chrome",
+            "microsoft edge",
+            "safari",
+            "com.apple.webkit.networking",
+            "firefox",
+            "brave browser",
+            "arc",
+            "code",
+            "cursor",
+            "discord",
+            "telegram",
+            "slack",
+            "spotify",
+            "zoom.us",
+            "steam",
+            "steam_osx",
+            "steamwebhelper",
+            "mdnsresponder",
+            "nsurlsessiond",
+            "trustd",
+            "apsd",
+            "cloudd",
+        ]
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        &[
+            "chrome",
+            "chromium",
+            "firefox",
+            "brave",
+            "code",
+            "cursor",
+            "discord",
+            "telegram",
+            "telegram-desktop",
+            "slack",
+            "spotify",
+            "steam",
+            "steamwebhelper",
+            "systemd-resolved",
+            "chronyd",
+            "networkmanager",
+        ]
+    }
+}
+
 fn read_trusted(path: &PathBuf) -> HashSet<String> {
-    const DEFAULTS: &[&str] = &[
-        "chrome",
-        "chrome.exe",
-        "msedge.exe",
-        "firefox",
-        "firefox.exe",
-        "code",
-        "code.exe",
-        "discord",
-        "discord.exe",
-        "telegram",
-        "telegram.exe",
-        "steam",
-        "steam.exe",
-        "svchost.exe",
-        "systemd-resolved",
-        "chronyd",
-        "networkmanager",
-        "google chrome",
-        "microsoft edge",
-        "safari",
-        "com.apple.webkit.networking",
-        "brave browser",
-        "arc",
-        "cursor",
-        "slack",
-        "spotify",
-        "zoom.us",
-        "steam_osx",
-        "steamwebhelper",
-        "mdnsresponder",
-        "nsurlsessiond",
-        "trustd",
-        "apsd",
-        "cloudd",
-    ];
     let names = fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
-        .unwrap_or_else(|| DEFAULTS.iter().map(|name| (*name).to_owned()).collect());
+        .unwrap_or_else(|| default_trusted().iter().map(|name| (*name).to_owned()).collect());
     names.into_iter().map(|line| line.trim().to_lowercase()).filter(|line| !line.is_empty()).collect()
 }

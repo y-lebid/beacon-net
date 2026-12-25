@@ -67,6 +67,7 @@ Download prebuilt packages from [GitHub Releases](https://github.com/y-lebid/bea
 
 - **Windows (`x64` / `ARM64`):** installer (`-setup.exe`) and portable (`-portable.exe`)
 - **Linux (`x64` / `ARM64`):** `.deb` and `.rpm` (recommended for desktop shortcuts and in-app updates), plus portable `.AppImage` and `.tar.gz`
+- **macOS (`Apple Silicon` / `Intel`):** `.dmg` installer (`Beacon-*-macos-arm64.dmg`, `Beacon-*-macos-x64.dmg`). Builds are ad-hoc signed; on first launch, if Gatekeeper blocks the app, click **Open Anyway** in **System Settings → Privacy & Security** (or run `xattr -cr /Applications/Beacon.app`).
 
 To run the desktop app locally, install Node.js LTS, Rust, and the Windows WebView2 runtime, then run:
 
@@ -76,7 +77,7 @@ npm install
 npm run tauri dev
 ```
 
-The first run downloads the JavaScript and Rust dependencies. Build the Windows executable and installer with `npm run tauri build`. Linux builds produce AppImage, Debian (`.deb`), and RPM (`.rpm`) packages. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
+The first run downloads the JavaScript and Rust dependencies. Build the Windows executable and installer with `npm run tauri build`. Linux builds produce AppImage, Debian (`.deb`), and RPM (`.rpm`) packages. macOS builds produce `.app` bundles and `.dmg` installers. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
 
 ## Local data
 
