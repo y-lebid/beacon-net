@@ -217,9 +217,10 @@ impl MonitorStore {
             {
                 continue;
             }
+            let trusted = self.is_trusted(&socket.process);
             let (signal, signal_reason) = if socket.status != "ESTABLISHED" {
                 ("STANDBY", "Connection is not established")
-            } else if !self.trusted.contains(&socket.process.to_lowercase()) {
+            } else if !trusted {
                 ("UNKNOWN", "Process is not in the local trust ledger")
             } else if !matches!(socket.remote_port, 80 | 443 | 53) {
                 (
@@ -229,7 +230,6 @@ impl MonitorStore {
             } else {
                 ("LOCKED", "Trusted process uses a standard remote port")
             };
-            let trusted = self.trusted.contains(&socket.process.to_lowercase());
             let key = (
                 socket.pid,
                 socket.process.clone(),
@@ -378,12 +378,18 @@ impl MonitorStore {
     }
 
     pub fn toggle_trust(&mut self, process: &str) -> Result<bool, String> {
-        let name = process.to_lowercase();
-        let trusted = if !self.trusted.remove(&name) {
-            self.trusted.insert(name);
-            true
-        } else {
+        let candidates = trust_lookup_candidates(process);
+        let mut removed = false;
+        for candidate in &candidates {
+            if self.trusted.remove(candidate) {
+                removed = true;
+            }
+        }
+        let trusted = if removed {
             false
+        } else {
+            self.trusted.insert(process.trim().to_lowercase());
+            true
         };
         let mut names: Vec<_> = self.trusted.iter().cloned().collect();
         names.sort();
@@ -396,8 +402,14 @@ impl MonitorStore {
         self.monitoring = enabled;
     }
 
+    pub fn matched_trust_key(&self, process: &str) -> Option<String> {
+        trust_lookup_candidates(process)
+            .into_iter()
+            .find(|candidate| self.trusted.contains(candidate))
+    }
+
     pub fn is_trusted(&self, process: &str) -> bool {
-        self.trusted.contains(&process.to_lowercase())
+        self.matched_trust_key(process).is_some()
     }
 
     pub fn trusted(&self) -> &HashSet<String> {
@@ -438,8 +450,80 @@ fn is_non_public(ip: IpAddr) -> bool {
     }
 }
 
+fn trust_lookup_candidates(process: &str) -> Vec<String> {
+    let lower = process.trim().to_lowercase();
+    let mut candidates = Vec::new();
+    let mut push_unique = |value: String| {
+        if !value.is_empty() && !candidates.contains(&value) {
+            candidates.push(value);
+        }
+    };
+
+    push_unique(lower.clone());
+
+    let mut base_names = vec![lower.clone()];
+    if let Some((before_helper, _)) = lower.split_once(" helper") {
+        let helper_base = before_helper.trim().to_owned();
+        if !helper_base.is_empty() {
+            push_unique(format!("{helper_base} helper"));
+            push_unique(helper_base.clone());
+            base_names.push(helper_base);
+        }
+    }
+
+    for name in base_names {
+        let alias = match name.as_str() {
+            "google chrome" => Some("chrome"),
+            "microsoft edge" => Some("msedge.exe"),
+            "steam_osx" | "steamwebhelper" => Some("steam"),
+            "visual studio code" => Some("code"),
+            _ => None,
+        };
+        if let Some(target) = alias {
+            push_unique(target.to_owned());
+        }
+    }
+
+    candidates
+}
+
 fn read_trusted(path: &PathBuf) -> HashSet<String> {
-    const DEFAULTS: [&str; 17] = ["chrome", "chrome.exe", "msedge.exe", "firefox", "firefox.exe", "code", "code.exe", "discord", "discord.exe", "telegram", "telegram.exe", "steam", "steam.exe", "svchost.exe", "systemd-resolved", "chronyd", "networkmanager"];
+    const DEFAULTS: &[&str] = &[
+        "chrome",
+        "chrome.exe",
+        "msedge.exe",
+        "firefox",
+        "firefox.exe",
+        "code",
+        "code.exe",
+        "discord",
+        "discord.exe",
+        "telegram",
+        "telegram.exe",
+        "steam",
+        "steam.exe",
+        "svchost.exe",
+        "systemd-resolved",
+        "chronyd",
+        "networkmanager",
+        "google chrome",
+        "microsoft edge",
+        "safari",
+        "com.apple.webkit.networking",
+        "brave browser",
+        "arc",
+        "cursor",
+        "slack",
+        "spotify",
+        "zoom.us",
+        "steam_osx",
+        "steamwebhelper",
+        "mdnsresponder",
+        "nsurlsessiond",
+        "trustd",
+        "apsd",
+        "cloudd",
+    ];
     let names = fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())

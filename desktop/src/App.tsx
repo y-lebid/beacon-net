@@ -321,8 +321,8 @@ function App() {
   async function toggleTrust(process: string) {
     const trusted = !(snapshot?.connections.find((row) => row.process.toLowerCase() === process.toLowerCase())?.trusted ?? ledger.includes(process.toLowerCase()));
     try {
-      const result = await invoke<boolean>("set_process_trust", { process, trusted });
-      setLedger((old) => result ? [...new Set([...old, process.toLowerCase()])] : old.filter((item) => item !== process.toLowerCase()));
+      await invoke<boolean>("set_process_trust", { process, trusted });
+      setLedger(await invoke<string[]>("get_trust_ledger"));
       await refresh();
     } catch (error) { setBackendError(String(error)); }
   }
@@ -404,7 +404,7 @@ function App() {
             <div className="engine-method"><LockKeyhole size={14} /><span>{t.sidebar.engineMethod}</span></div>
           </div>
           <div className="sidebar-footer">
-            <span className="local-label">Beacon v0.3.0-beta.2</span>
+            <span className="local-label">Beacon v0.3.0-beta.3</span>
             <button
               type="button"
               className="icon-button sidebar-toggle"
