@@ -138,8 +138,51 @@ jobs:
           path: updater_sigs/*
           if-no-files-found: ignore
 
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build desktop macOS packages
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri build -- --bundles app,dmg
+      - name: Stage macOS release assets and updater signatures
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#desktop-v}"
+          mkdir -p release_assets updater_sigs
+          cp desktop/target/release/bundle/dmg/*.dmg "release_assets/Beacon-${VERSION}-macos-arm64.dmg"
+          if ls desktop/target/release/bundle/macos/*.app.tar.gz >/dev/null 2>&1; then
+            cp desktop/target/release/bundle/macos/*.app.tar.gz "release_assets/Beacon-${VERSION}-macos-arm64.app.tar.gz"
+          fi
+          if ls desktop/target/release/bundle/macos/*.app.tar.gz.sig >/dev/null 2>&1; then
+            cp desktop/target/release/bundle/macos/*.app.tar.gz.sig "updater_sigs/Beacon-${VERSION}-macos-arm64.app.tar.gz.sig"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: release_assets/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigs-macos-arm64
+          path: updater_sigs/*
+          if-no-files-found: ignore
+
   publish:
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Download release assets
@@ -175,8 +218,11 @@ jobs:
           | Windows | ARM64 | \`Beacon-${VERSION}-windows-arm64-setup.exe\` (installer), \`Beacon-${VERSION}-windows-arm64-portable.exe\` (portable) |
           | Linux | x64 | \`Beacon-${VERSION}-linux-x64.deb\`, \`Beacon-${VERSION}-linux-x64.rpm\`, \`Beacon-${VERSION}-linux-x64.AppImage\`, \`Beacon-${VERSION}-linux-x64.tar.gz\` |
           | Linux | ARM64 | \`Beacon-${VERSION}-linux-arm64.deb\`, \`Beacon-${VERSION}-linux-arm64.rpm\`, \`Beacon-${VERSION}-linux-arm64.AppImage\`, \`Beacon-${VERSION}-linux-arm64.tar.gz\` |
+          | macOS | Apple Silicon (M1–M4) | \`Beacon-${VERSION}-macos-arm64.dmg\` |
 
           > **Linux tip:** \`.deb\` (Ubuntu/Debian/Mint) and \`.rpm\` (Fedora/RHEL/openSUSE) are recommended for automatic desktop shortcuts and in-app updates. \`.AppImage\` and \`.tar.gz\` are provided as portable options.
+          >
+          > **macOS note:** Unsigned pre-release builds may trigger Gatekeeper on first launch. After dragging **Beacon.app** into **Applications**, run \`xattr -cr /Applications/Beacon.app\` once in Terminal.
           EOF
       - name: Generate updater latest.json
         env:
@@ -214,6 +260,8 @@ jobs:
           add_entry(["linux-aarch64", "linux-aarch64-appimage"], f"Beacon-{version}-linux-arm64.AppImage")
           add_entry(["linux-aarch64-deb"], f"Beacon-{version}-linux-arm64.deb")
           add_entry(["linux-aarch64-rpm"], f"Beacon-{version}-linux-arm64.rpm")
+
+          add_entry(["darwin-aarch64"], f"Beacon-{version}-macos-arm64.app.tar.gz")
 
           manifest = {
               "version": version,

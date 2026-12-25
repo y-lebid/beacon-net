@@ -46,6 +46,11 @@ const navItems: { id: Page; icon: typeof Activity }[] = [
 ];
 const filters: Filter[] = ["ALL", "UNKNOWN", "PORT-DRIFT", "LOCKED", "STANDBY", "NEW"];
 const currentWindow = getCurrentWindow();
+const isMacOS =
+  typeof navigator !== "undefined" &&
+  /Mac|Macintosh|MacIntel|MacPPC|Mac68K/i.test(navigator.platform || navigator.userAgent);
+const fullscreenShortcut = isMacOS ? "⌃⌘F" : "F11";
+const searchShortcut = isMacOS ? "⌘K" : "Ctrl K";
 
 function keyOf(row: Connection) {
   return `${row.pid}:${row.local_port}:${row.remote_ip}:${row.remote_port}`;
@@ -268,7 +273,11 @@ function App() {
         event.preventDefault();
         document.querySelector<HTMLInputElement>("#global-search")?.focus();
       }
-      if (event.key === "F11") {
+      if (
+        isMacOS
+          ? event.ctrlKey && event.metaKey && event.key.toLowerCase() === "f"
+          : event.key === "F11"
+      ) {
         event.preventDefault();
         void toggleFullscreen();
       }
@@ -327,12 +336,12 @@ function App() {
   }
 
   return (
-    <div className={`window-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""} ${inspectorOpen ? "inspector-is-open" : ""} ${winterMode ? "winter-mode" : ""} ${maximized ? "is-maximized" : ""} ${fullscreen ? "is-fullscreen" : ""}`}>
+    <div className={`window-shell ${isMacOS ? "is-macos" : ""} ${sidebarCollapsed ? "sidebar-is-collapsed" : ""} ${inspectorOpen ? "inspector-is-open" : ""} ${winterMode ? "winter-mode" : ""} ${maximized ? "is-maximized" : ""} ${fullscreen ? "is-fullscreen" : ""}`}>
       {winterMode && <SnowfallCanvas />}
       <div className="window-backdrop" aria-hidden="true">
         <img src="/background.png" alt="" className="window-bg-art" />
       </div>
-      <header className="titlebar" onMouseDown={(event) => {
+      <header data-tauri-drag-region className="titlebar" onMouseDown={(event) => {
         if (!fullscreen && event.button === 0 && !(event.target as HTMLElement).closest("button,input")) void currentWindow.startDragging();
       }} onDoubleClick={() => void toggleMaximize()}>
         <div className={`brand-lockup ${sidebarCollapsed ? "collapsed" : ""}`}>
@@ -348,7 +357,7 @@ function App() {
           {!sidebarCollapsed && <div className="brand-copy"><b>Beacon</b></div>}
         </div>
         <div className="titlebar-center">
-          <label className="global-search"><Search size={15} /><input id="global-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.titlebar.searchPlaceholder} /><kbd>Ctrl K</kbd></label>
+          <label className="global-search"><Search size={15} /><input id="global-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.titlebar.searchPlaceholder} /><kbd>{searchShortcut}</kbd></label>
         </div>
         <div className={`titlebar-actions ${inspectorOpen ? "inspector-open" : ""}`}>
           <button className={`live-toggle ${snapshot?.monitoring ? "is-live" : "is-paused"}`} onClick={() => void toggleMonitoring()}>
@@ -368,17 +377,19 @@ function App() {
           <button
             type="button"
             className={`icon-button fullscreen-toggle ${fullscreen ? "active" : ""}`}
-            title={fullscreen ? t.titlebar.exitFullscreen : t.titlebar.enterFullscreen}
-            aria-label={fullscreen ? t.titlebar.exitFullscreen : t.titlebar.enterFullscreen}
+            title={fullscreen ? t.titlebar.exitFullscreen(fullscreenShortcut) : t.titlebar.enterFullscreen(fullscreenShortcut)}
+            aria-label={fullscreen ? t.titlebar.exitFullscreen(fullscreenShortcut) : t.titlebar.enterFullscreen(fullscreenShortcut)}
             onClick={() => void toggleFullscreen()}
           >
             {fullscreen ? <Minimize size={15} strokeWidth={1.8} /> : <Maximize size={15} strokeWidth={1.8} />}
           </button>
-          <div className="window-actions">
-            <button title={t.titlebar.minimize} aria-label={t.titlebar.minimize} onClick={() => void currentWindow.minimize()}><Minus size={15} /></button>
-            <button title={maximized ? t.titlebar.restore : t.titlebar.maximize} aria-label={maximized ? t.titlebar.restore : t.titlebar.maximize} onClick={() => void toggleMaximize()}>{maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
-            <button className="close-button" title={t.titlebar.close} aria-label={t.titlebar.close} onClick={() => void currentWindow.close()}><X size={16} /></button>
-          </div>
+          {!isMacOS && (
+            <div className="window-actions">
+              <button title={t.titlebar.minimize} aria-label={t.titlebar.minimize} onClick={() => void currentWindow.minimize()}><Minus size={15} /></button>
+              <button title={maximized ? t.titlebar.restore : t.titlebar.maximize} aria-label={maximized ? t.titlebar.restore : t.titlebar.maximize} onClick={() => void toggleMaximize()}>{maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
+              <button className="close-button" title={t.titlebar.close} aria-label={t.titlebar.close} onClick={() => void currentWindow.close()}><X size={16} /></button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -393,7 +404,7 @@ function App() {
             <div className="engine-method"><LockKeyhole size={14} /><span>{t.sidebar.engineMethod}</span></div>
           </div>
           <div className="sidebar-footer">
-            <span className="local-label">Beacon v0.2.5</span>
+            <span className="local-label">Beacon v0.3.0-beta.1</span>
             <button
               type="button"
               className="icon-button sidebar-toggle"
@@ -799,7 +810,7 @@ function SettingsPage({
       <div className="setting-row">
         <div>
           <strong><Maximize size={14} className="inline-icon" /> {t.settings.fullscreenTitle}</strong>
-          <span>{t.settings.fullscreenDesc}</span>
+          <span>{t.settings.fullscreenDesc(fullscreenShortcut)}</span>
         </div>
         <div className="setting-control">
           <span className="switch-label">{fullscreen ? t.settings.on : t.settings.off}</span>

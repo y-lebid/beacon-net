@@ -20,6 +20,10 @@ pyo3 = { version = ">=0.24", features = ["extension-module", "abi3-py310"], opti
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+netstat2 = "0.11"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

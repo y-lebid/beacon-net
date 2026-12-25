@@ -82,10 +82,49 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../../public/beacon-taskbar-icon.png"))?;
-            app.get_webview_window("main")
-                .ok_or("Main window was not created")?
-                .set_icon(icon)?;
+            #[cfg(not(target_os = "macos"))]
+            {
+                let icon = tauri::image::Image::from_bytes(include_bytes!(
+                    "../../public/beacon-taskbar-icon.png"
+                ))?;
+                app.get_webview_window("main")
+                    .ok_or("Main window was not created")?
+                    .set_icon(icon)?;
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                use tauri::menu::{MenuBuilder, SubmenuBuilder};
+                let handle = app.handle();
+                let app_submenu = SubmenuBuilder::new(handle, "Beacon")
+                    .about(None)
+                    .separator()
+                    .services()
+                    .separator()
+                    .hide()
+                    .hide_others()
+                    .show_all()
+                    .separator()
+                    .quit()
+                    .build()?;
+                let edit_submenu = SubmenuBuilder::new(handle, "Edit")
+                    .undo()
+                    .redo()
+                    .separator()
+                    .cut()
+                    .copy()
+                    .paste()
+                    .select_all()
+                    .build()?;
+                let window_submenu = SubmenuBuilder::new(handle, "Window")
+                    .minimize()
+                    .fullscreen()
+                    .build()?;
+                let menu = MenuBuilder::new(handle)
+                    .items(&[&app_submenu, &edit_submenu, &window_submenu])
+                    .build()?;
+                app.set_menu(menu)?;
+            }
             Ok(())
         })
         .manage(AppState {

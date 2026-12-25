@@ -3,6 +3,8 @@ use pyo3::prelude::*;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -43,7 +45,11 @@ pub fn scan_tcp_sockets() -> Vec<RawSocketRecord> {
     {
         linux::collect_tcp_sockets()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::collect_tcp_sockets()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Vec::new()
     }
@@ -60,7 +66,11 @@ fn engine_info() -> &'static str {
     {
         "rust-linux-procfs"
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        "rust-macos-libproc"
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         "rust-unsupported"
     }

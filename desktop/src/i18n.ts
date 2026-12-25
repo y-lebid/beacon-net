@@ -28,8 +28,8 @@ export interface Translations {
     starting: string;
     hideInspector: string;
     showInspector: string;
-    enterFullscreen: string;
-    exitFullscreen: string;
+    enterFullscreen: (shortcut: string) => string;
+    exitFullscreen: (shortcut: string) => string;
     minimize: string;
     maximize: string;
     restore: string;
@@ -166,7 +166,7 @@ export interface Translations {
     languageTitle: string;
     languageDesc: string;
     fullscreenTitle: string;
-    fullscreenDesc: string;
+    fullscreenDesc: (shortcut: string) => string;
     updatesTitle: string;
     checking: string;
     upToDate: string;
@@ -209,8 +209,8 @@ export const translations: Record<Language, Translations> = {
       starting: "Starting",
       hideInspector: "Hide Inspector",
       showInspector: "Show Inspector",
-      enterFullscreen: "Fullscreen (F11)",
-      exitFullscreen: "Exit fullscreen (F11)",
+      enterFullscreen: (s) => `Fullscreen (${s})`,
+      exitFullscreen: (s) => `Exit fullscreen (${s})`,
       minimize: "Minimize",
       maximize: "Maximize",
       restore: "Restore",
@@ -354,15 +354,15 @@ export const translations: Record<Language, Translations> = {
       languageTitle: "Language",
       languageDesc: "Choose the display language for Beacon Desktop",
       fullscreenTitle: "Fullscreen mode",
-      fullscreenDesc: "Expand Beacon to fill the entire screen (shortcut: F11)",
+      fullscreenDesc: (s) => `Expand Beacon to fill the entire screen (shortcut: ${s})`,
       updatesTitle: "Application updates",
       checking: "Checking GitHub Releases...",
-      upToDate: "You are on the latest version (v0.2.5)",
+      upToDate: "You are on the latest version (v0.3.0-beta.1)",
       readyToInstall: (v) => `Version v${v} is ready to install`,
       downloading: "Downloading and installing update...",
       checkErrorWithReason: (e) => `Could not check for updates: ${e}`,
       checkErrorGeneric: "Could not check for updates right now",
-      currentVersion: "Current version v0.2.5",
+      currentVersion: "Current version v0.3.0-beta.1",
       checkNow: "Check now",
       checkingBtn: "Checking...",
       winterTitle: "Winter mode",
@@ -395,8 +395,8 @@ export const translations: Record<Language, Translations> = {
       starting: "Запуск",
       hideInspector: "Сховати інспектор",
       showInspector: "Показати інспектор",
-      enterFullscreen: "На весь екран (F11)",
-      exitFullscreen: "Вийти з повноекранного режиму (F11)",
+      enterFullscreen: (s) => `На весь екран (${s})`,
+      exitFullscreen: (s) => `Вийти з повноекранного режиму (${s})`,
       minimize: "Згорнути",
       maximize: "Розгорнути",
       restore: "Відновити",
@@ -540,15 +540,15 @@ export const translations: Record<Language, Translations> = {
       languageTitle: "Мова інтерфейсу",
       languageDesc: "Оберіть мову інтерфейсу Beacon Desktop",
       fullscreenTitle: "Повноекранний режим",
-      fullscreenDesc: "Розгорнути Beacon на весь екран (клавіша: F11)",
+      fullscreenDesc: (s) => `Розгорнути Beacon на весь екран (клавіша: ${s})`,
       updatesTitle: "Оновлення застосунку",
       checking: "Перевірка GitHub Releases...",
-      upToDate: "Встановлено останню версію (v0.2.5)",
+      upToDate: "Встановлено останню версію (v0.3.0-beta.1)",
       readyToInstall: (v) => `Версія v${v} готова до встановлення`,
       downloading: "Завантаження та встановлення оновлення...",
       checkErrorWithReason: (e) => `Не вдалося перевірити оновлення: ${e}`,
       checkErrorGeneric: "Зараз не вдалося перевірити оновлення",
-      currentVersion: "Поточна версія v0.2.5",
+      currentVersion: "Поточна версія v0.3.0-beta.1",
       checkNow: "Перевірити",
       checkingBtn: "Перевірка...",
       winterTitle: "Зимовий режим",
