@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import {
-  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Check, ChevronDown,
+  Activity, AlertTriangle, ArrowDownRight, Check, ChevronDown,
   CircleHelp, Clock3, Copy, Cpu, Database, Download, Gauge, History,
   Languages, Layers, Link2, LockKeyhole, Maximize, Maximize2, Minimize, Minimize2, Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   Pause, Radio, RefreshCw, Search, Settings,
   ShieldAlert, ShieldCheck, Snowflake, X,
 } from "lucide-react";
 import {
+  APP_VERSION,
+  isLanguage,
+  LANGUAGE_OPTIONS,
   translations,
   translatePolicy,
   translateSignal,
@@ -49,6 +52,10 @@ const currentWindow = getCurrentWindow();
 const isMacOS =
   typeof navigator !== "undefined" &&
   /Mac|Macintosh|MacIntel|MacPPC|Mac68K/i.test(navigator.platform || navigator.userAgent);
+const isLinux =
+  typeof navigator !== "undefined" &&
+  !isMacOS &&
+  /Linux|X11/i.test(navigator.platform || navigator.userAgent);
 const fullscreenShortcut = isMacOS ? "⌃⌘F" : "F11";
 const searchShortcut = isMacOS ? "⌘K" : "Ctrl K";
 
@@ -72,8 +79,10 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [language, setLanguage] = useState<Language>(() => {
-    try { return localStorage.getItem("beacon.language") === "uk" ? "uk" : "en"; }
-    catch { return "en"; }
+    try {
+      const saved = localStorage.getItem("beacon.language");
+      return isLanguage(saved) ? saved : "en";
+    } catch { return "en"; }
   });
   const t = translations[language];
   const [winterMode, setWinterMode] = useState<boolean>(() => {
@@ -336,24 +345,16 @@ function App() {
   }
 
   return (
-    <div className={`window-shell ${isMacOS ? "is-macos" : ""} ${sidebarCollapsed ? "sidebar-is-collapsed" : ""} ${inspectorOpen ? "inspector-is-open" : ""} ${winterMode ? "winter-mode" : ""} ${maximized ? "is-maximized" : ""} ${fullscreen ? "is-fullscreen" : ""}`}>
+    <div className={`window-shell ${isMacOS ? "is-macos" : ""} ${isLinux ? "is-linux" : ""} ${sidebarCollapsed ? "sidebar-is-collapsed" : ""} ${inspectorOpen ? "inspector-is-open" : ""} ${winterMode ? "winter-mode" : ""} ${maximized ? "is-maximized" : ""} ${fullscreen ? "is-fullscreen" : ""} ${splashPhase === "visible" ? "is-splashing" : ""}`}>
       {winterMode && <SnowfallCanvas />}
       <div className="window-backdrop" aria-hidden="true">
-        <img src="/background.png" alt="" className="window-bg-art" />
+        <img src={winterMode ? "/background-winter.png?v=hd" : "/background.png?v=hd"} alt="" className="window-bg-art" />
       </div>
       <header data-tauri-drag-region className="titlebar" onMouseDown={(event) => {
         if (!fullscreen && event.button === 0 && !(event.target as HTMLElement).closest("button,input")) void currentWindow.startDragging();
       }} onDoubleClick={() => void toggleMaximize()}>
         <div className={`brand-lockup ${sidebarCollapsed ? "collapsed" : ""}`}>
-          <svg className="brand-logo" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-            <path d="M7 29 C7 15.5 28 15.5 28 29 L29 35.5 C29 37 27.6 38 26 38 L9 38 C7.4 38 6 37 6 35.5 Z" fill="var(--logo-color, #F2E9D8)" />
-            <rect x="11.5" y="23.5" width="3.8" height="7" rx="1.9" fill="var(--bg-sidebar, #0D0D0F)" />
-            <rect x="19" y="23.5" width="3.8" height="7" rx="1.9" fill="var(--bg-sidebar, #0D0D0F)" />
-            <path d="M21 16.5 L24 12.5" stroke="var(--logo-color, #F2E9D8)" strokeWidth="2.6" strokeLinecap="round" />
-            <circle cx="25" cy="11.2" r="2.8" fill="var(--logo-color, #F2E9D8)" />
-            <path d="M24 6.5 C27.8 5.4 31.4 7.5 32.8 11.4" stroke="var(--logo-color, #F2E9D8)" strokeWidth="2.4" strokeLinecap="round" />
-            <path d="M23.2 2.8 C29.4 1.2 35.2 4.6 37 10.6" stroke="var(--logo-color, #F2E9D8)" strokeOpacity="0.88" strokeWidth="2.4" strokeLinecap="round" />
-          </svg>
+          <BeaconMascot className="brand-logo" live={snapshot?.monitoring ?? true} />
           {!sidebarCollapsed && <div className="brand-copy"><b>Beacon</b></div>}
         </div>
         <div className="titlebar-center">
@@ -385,9 +386,15 @@ function App() {
           </button>
           {!isMacOS && (
             <div className="window-actions">
-              <button title={t.titlebar.minimize} aria-label={t.titlebar.minimize} onClick={() => void currentWindow.minimize()}><Minus size={15} /></button>
-              <button title={maximized ? t.titlebar.restore : t.titlebar.maximize} aria-label={maximized ? t.titlebar.restore : t.titlebar.maximize} onClick={() => void toggleMaximize()}>{maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
-              <button className="close-button" title={t.titlebar.close} aria-label={t.titlebar.close} onClick={() => void currentWindow.close()}><X size={16} /></button>
+              <button type="button" title={t.titlebar.minimize} aria-label={t.titlebar.minimize} onClick={() => void currentWindow.minimize()}>
+                {isLinux ? <LinuxWindowIcon kind="minimize" /> : <Minus size={15} />}
+              </button>
+              <button type="button" title={maximized ? t.titlebar.restore : t.titlebar.maximize} aria-label={maximized ? t.titlebar.restore : t.titlebar.maximize} onClick={() => void toggleMaximize()}>
+                {isLinux ? <LinuxWindowIcon kind={maximized ? "restore" : "maximize"} /> : (maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />)}
+              </button>
+              <button type="button" className="close-button" title={t.titlebar.close} aria-label={t.titlebar.close} onClick={() => void currentWindow.close()}>
+                {isLinux ? <LinuxWindowIcon kind="close" /> : <X size={16} />}
+              </button>
             </div>
           )}
         </div>
@@ -395,7 +402,14 @@ function App() {
 
       <div className="app-layout">
         <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`}>
-          <nav>{navItems.map(({ id, icon: Icon }) => <button key={id} title={t.nav[id]} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => setPage(id)}><Icon size={20} strokeWidth={1.8} /><span>{t.nav[id]}</span>{id === "live" && <span className="nav-indicator" />}</button>)}</nav>
+          <nav>
+            <span
+              className="nav-active-pill"
+              aria-hidden="true"
+              style={{ transform: `translateY(${Math.max(0, navItems.findIndex((i) => i.id === page)) * 46}px)` }}
+            />
+            {navItems.map(({ id, icon: Icon }) => <button key={id} type="button" title={t.nav[id]} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => setPage(id)}><Icon size={19} strokeWidth={1.8} /><span>{t.nav[id]}</span>{id === "live" && <span className="nav-indicator" />}</button>)}
+          </nav>
           <div className="sidebar-spacer" />
           <div className="engine-card">
             <div className="engine-card-head"><span><i className={`engine-dot ${snapshot?.scanner_online ? "online" : "idle"}`} /> {t.sidebar.engineLabel}</span><b className={snapshot?.scanner_online ? "good" : "dim"}>{snapshot?.scanner_online ? t.sidebar.online : t.sidebar.idle}</b></div>
@@ -404,7 +418,7 @@ function App() {
             <div className="engine-method"><LockKeyhole size={14} /><span>{t.sidebar.engineMethod}</span></div>
           </div>
           <div className="sidebar-footer">
-            <span className="local-label">Beacon v0.3.1</span>
+            <span className="local-label">Beacon v{APP_VERSION}</span>
             <button
               type="button"
               className="icon-button sidebar-toggle"
@@ -507,13 +521,57 @@ function App() {
             <div className="detail-list"><Detail label={t.inspector.connectionState} value={selected.status} /><Detail label={t.inspector.remoteEndpoint} value={`${selected.remote_ip}:${selected.remote_port}`} /><Detail label={t.inspector.localPort} value={String(selected.local_port)} /><Detail label={t.inspector.socketCount} value={`×${selected.count}`} /><Detail label={t.inspector.firstSeen} value={selected.first_seen} /><Detail label={t.inspector.lastSeen} value={selected.last_seen} /></div>
             <div className="path-block"><span>{t.inspector.executablePath}</span><code title={selected.exe_path}>{selected.exe_path || t.inspector.pathUnavailable}</code></div>
             <div className="inspector-actions"><button className={selected.trusted ? "button-secondary" : "button-primary"} onClick={() => selected.trusted ? void toggleTrust(selected.process) : setPendingTrust(selected)}>{selected.trusted ? <><ShieldAlert size={15} /> {t.inspector.removeTrust}</> : <><ShieldCheck size={15} /> {t.inspector.trustProcess}</>}</button><button className="button-secondary" onClick={() => void copyEndpoint(selected)}><Copy size={14} /> {t.inspector.copyEndpoint}</button></div>
-          </> : <div className="inspector-empty"><div className="empty-icon"><ArrowUpRight size={28} strokeWidth={2.8} /></div><strong>{t.inspector.emptyTitle}</strong><p>{t.inspector.emptyBody}</p><div className="inspector-summary"><span>{t.inspector.liveSockets}</span><b>{total}</b><span>{t.inspector.scanLatency}</span><b>{snapshot?.scan_ms.toFixed(2) ?? "0.00"} {t.metrics.msUnit}</b></div></div>}
+          </> : <div className="inspector-empty"><div className="inspector-reticle" aria-hidden="true"><span className={`reticle-sweep ${snapshot?.monitoring ? "is-live" : ""}`} /><svg width="34" height="34" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="14" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1" /><circle cx="18" cy="18" r="8.5" stroke="currentColor" strokeOpacity="0.34" strokeWidth="1" strokeDasharray="2.5 2.5" /><path d="M18 2.5V6.5M18 29.5V33.5M2.5 18H6.5M29.5 18H33.5" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.2" strokeLinecap="round" /><circle cx="18" cy="18" r="2.6" fill="var(--radar-accent, #5B9BFF)" /></svg></div><strong>{t.inspector.emptyTitle}</strong><p>{t.inspector.emptyBody}</p><div className="inspector-summary"><div className="summary-tile"><span>{t.inspector.liveSockets}</span><b>{total}</b></div><div className="summary-tile"><span>{t.inspector.scanLatency}</span><b>{snapshot?.scan_ms.toFixed(2) ?? "0.00"} {t.metrics.msUnit}</b></div></div></div>}
         </aside>}
       </div>
       {toast && <div className="toast"><Check size={15} />{toast}</div>}
       {pendingTrust && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPendingTrust(null); }}><section className="trust-dialog" role="dialog" aria-modal="true" aria-labelledby="trust-title"><span className="eyebrow">{t.trustModal.eyebrow}</span><h2 id="trust-title">{t.trustModal.title(pendingTrust.process)}</h2><p>{t.trustModal.body}</p><div className="trust-path"><span>{t.trustModal.executablePath}</span><code>{pendingTrust.exe_path || t.trustModal.unavailable}</code></div><div className="trust-checks"><span>{t.trustModal.signature} <b>{t.trustModal.notChecked}</b></span><span>{t.trustModal.sha256} <b>{t.trustModal.notChecked}</b></span><span>{t.trustModal.previouslyObserved} <b>{pendingTrust.first_seen ? t.trustModal.yes : t.trustModal.no}</b></span></div><div className="trust-dialog-actions"><button className="button-secondary" onClick={() => setPendingTrust(null)}>{t.trustModal.cancel}</button><button className="button-primary" onClick={() => { void toggleTrust(pendingTrust.process); setPendingTrust(null); }}>{t.trustModal.confirm}</button></div></section></div>}
       {splashPhase !== "done" && <Splash leaving={splashPhase === "leaving"} t={t} />}
     </div>
+  );
+}
+
+function BeaconMascot({ className = "", live = true }: { className?: string; live?: boolean }) {
+  return (
+    <svg className={`beacon-mascot ${live ? "is-live" : "is-paused"} ${className}`} viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path d="M7 29 C7 15.5 28 15.5 28 29 L29 35.5 C29 37 27.6 38 26 38 L9 38 C7.4 38 6 37 6 35.5 Z" fill="var(--logo-color, #F5F6F8)" />
+      <rect x="11.5" y="23.5" width="3.8" height="7" rx="1.9" fill="var(--bg-sidebar, #0E0F12)" />
+      <rect x="19" y="23.5" width="3.8" height="7" rx="1.9" fill="var(--bg-sidebar, #0E0F12)" />
+      <path d="M21 16.5 L24 12.5" stroke="var(--logo-color, #F5F6F8)" strokeWidth="2.5" strokeLinecap="round" />
+      <circle className="mascot-orb" cx="25" cy="11.2" r="2.8" fill="var(--radar-accent, #60A5FA)" />
+      <path className="mascot-arc arc-inner" d="M24 6.5 C27.8 5.4 31.4 7.5 32.8 11.4" stroke="var(--radar-accent, #60A5FA)" strokeWidth="2.4" strokeLinecap="round" />
+      <path className="mascot-arc arc-outer" d="M23.2 2.8 C29.4 1.2 35.2 4.6 37 10.6" stroke="var(--radar-accent-soft, #93C5FD)" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function LinuxWindowIcon({ kind }: { kind: "minimize" | "maximize" | "restore" | "close" }) {
+  if (kind === "minimize") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M4 10.25h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === "maximize") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="8" height="8" rx="1.2" stroke="currentColor" strokeWidth="1.45" />
+      </svg>
+    );
+  }
+  if (kind === "restore") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M6 5.25V4.5c0-.69.56-1.25 1.25-1.25h4.25c.69 0 1.25.56 1.25 1.25v4.25c0 .69-.56 1.25-1.25 1.25h-.75" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+        <rect x="3.5" y="5.75" width="6.75" height="6.75" rx="1.1" stroke="currentColor" strokeWidth="1.35" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.75 4.75 11.25 11.25M11.25 4.75 4.75 11.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -645,7 +703,7 @@ function AnimatedValue({ value }: { value: string }) {
 }
 
 function Splash({ leaving, t }: { leaving: boolean; t: Translations }) {
-  return <div className={`splash-screen ${leaving ? "leaving" : ""}`}><div className="splash-art" /><div className="splash-content"><img src="/beacon-icon.png" alt="Beacon" /><strong>BEACON</strong><span>{t.splash.starting}</span><div className="splash-loader"><i /></div></div></div>;
+  return <div className={`splash-screen ${leaving ? "leaving" : ""}`}><div className="splash-art" /><div className="splash-content"><div className="mascot-radar-badge splash-badge" aria-hidden="true"><span className="radar-ring ring-1" /><span className="radar-ring ring-2" /><BeaconMascot className="badge-mascot" live /></div><strong>BEACON</strong><span>{t.splash.starting}</span><div className="splash-loader"><i /></div></div></div>;
 }
 
 function PanelHeading({ title, meta, icon: Icon }: { title: string; meta: string; icon: typeof Activity }) {
@@ -660,7 +718,7 @@ function ActivityChart({ values, t }: { values: number[]; t: Translations }) {
   }));
   const linePath = smoothSvgPath(coords);
   const areaPath = coords.length > 1 ? `${linePath} L 100 93 L 0 93 Z` : "";
-  return <div className="chart-wrap"><div className="chart-y"><span>{max}</span><span>{Math.round(max / 2)}</span><span>0</span></div><svg className="activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="activity-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#F2E9D8" stopOpacity=".24" /><stop offset="1" stopColor="#F2E9D8" stopOpacity="0" /></linearGradient></defs>{[13, 53, 93].map((y) => <line key={y} x1="0" x2="100" y1={y} y2={y} className="chart-grid" />)}{coords.length > 1 && <><path d={areaPath} fill="url(#activity-fill)" /><path d={linePath} className="chart-line" /></>}</svg><div className="chart-x"><span>{t.overview.chartMinus60s}</span><span>{t.overview.chartMinus30s}</span><span>{t.overview.chartNow}</span></div></div>;
+  return <div className="chart-wrap"><div className="chart-y"><span>{max}</span><span>{Math.round(max / 2)}</span><span>0</span></div><svg className="activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="activity-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--chart-fill, #2DF5A4)" stopOpacity=".28" /><stop offset="1" stopColor="var(--chart-fill, #2DF5A4)" stopOpacity="0" /></linearGradient></defs>{[13, 53, 93].map((y) => <line key={y} x1="0" x2="100" y1={y} y2={y} className="chart-grid" />)}{coords.length > 1 && <><path d={areaPath} fill="url(#activity-fill)" /><path d={linePath} className="chart-line" /></>}</svg><div className="chart-x"><span>{t.overview.chartMinus60s}</span><span>{t.overview.chartMinus30s}</span><span>{t.overview.chartNow}</span></div></div>;
 }
 
 function SignalBar({ label, signal, value, total }: { label: string; signal: string; value: number; total: number }) {
@@ -674,7 +732,41 @@ function ConnectionSection({ rows, selectedKey, setSelectedKey, filter, setFilte
   t: Translations;
   language: Language;
 }) {
-  return <section className="connections-panel"><div className="connection-toolbar"><div className="toolbar-title"><Layers size={18} strokeWidth={1.8} /><h2>{t.table.title}</h2></div><div className="filter-pills">{filters.map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{t.filters[item]}</button>)}</div></div>
+  const pillsRef = useRef<HTMLDivElement | null>(null);
+  const [slider, setSlider] = useState<{ left: number; top: number; width: number; height: number; visible: boolean }>({
+    left: 0, top: 0, width: 0, height: 0, visible: false,
+  });
+
+  const updateSlider = useCallback(() => {
+    const container = pillsRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector<HTMLButtonElement>("button.selected");
+    if (!activeBtn) {
+      setSlider((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+    setSlider({
+      left: activeBtn.offsetLeft,
+      top: activeBtn.offsetTop,
+      width: activeBtn.offsetWidth,
+      height: activeBtn.offsetHeight,
+      visible: true,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    updateSlider();
+  }, [filter, language, updateSlider]);
+
+  useEffect(() => {
+    const container = pillsRef.current;
+    if (!container) return;
+    const ro = new ResizeObserver(updateSlider);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [updateSlider]);
+
+  return <section className="connections-panel"><div className="connection-toolbar"><div className="toolbar-title"><Layers size={18} strokeWidth={1.8} /><h2>{t.table.title}</h2></div><div className="filter-pills" ref={pillsRef}><span className={`filter-pill-slider ${slider.visible ? "ready" : ""}`} aria-hidden="true" style={{ width: `${slider.width}px`, height: `${slider.height}px`, transform: `translate3d(${slider.left}px, ${slider.top}px, 0)` }} />{filters.map((item) => <button key={item} type="button" className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{t.filters[item]}</button>)}</div></div>
     <div className="table-scroll"><table className="connection-table"><thead><tr><th>{t.table.colProcess}</th><th>{t.table.colPid}</th><th>{t.table.colRemoteTarget}</th><th>{t.table.colSockets}</th><th>{t.table.colState}</th><th>{t.table.colSignal}</th><th>{t.table.colPolicy}</th></tr></thead><tbody key={filter} className="table-body-animated">{rows.map((row) => <tr key={keyOf(row)} className={`${selectedKey === keyOf(row) ? "selected-row" : ""} ${row.is_new ? "row-new" : ""}`} onClick={() => setSelectedKey(keyOf(row))}><td><div className="process-cell" title={row.process}><span className="process-dot" /><span className="process-name">{row.process}</span></div></td><td className="mono muted-cell">{row.pid}</td><td className="endpoint-cell">{row.remote_ip}<span>:{row.remote_port}</span></td><td className="mono">×{row.count}</td><td><span className="state-label">{row.status}</span></td><td><SignalBadge signal={row.signal} language={language} compact /></td><td><button className={`trust-chip ${row.trusted ? "trusted" : ""}`} onClick={(event) => { event.stopPropagation(); void toggleTrust(row.process); }}>{translatePolicy(row.policy, language)}</button></td></tr>)}</tbody></table>{rows.length === 0 && <div className="table-empty"><div><Search size={18} /></div><span>{t.table.noMatchesBadge}</span><strong>{t.table.noMatchesTitle}</strong><p>{t.table.noMatchesBody}</p></div>}</div>
   </section>;
 }
@@ -776,15 +868,12 @@ function SettingsPage({
             aria-expanded={langMenuOpen}
             onClick={() => setLangMenuOpen((open) => !open)}
           >
-            <span>{language === "uk" ? "Українська" : "English"}</span>
+            <span>{LANGUAGE_OPTIONS.find((option) => option.id === language)?.label ?? "English"}</span>
             <ChevronDown size={14} className="language-chevron" />
           </button>
           {langMenuOpen && (
             <div className="language-popover" role="listbox" aria-label={t.settings.languageTitle}>
-              {([
-                { id: "en", label: "English", code: "EN" },
-                { id: "uk", label: "Українська", code: "UK" },
-              ] as const).map((option) => (
+              {LANGUAGE_OPTIONS.map((option) => (
                 <button
                   key={option.id}
                   type="button"
@@ -812,18 +901,13 @@ function SettingsPage({
           <strong><Maximize size={14} className="inline-icon" /> {t.settings.fullscreenTitle}</strong>
           <span>{t.settings.fullscreenDesc(fullscreenShortcut)}</span>
         </div>
-        <div className="setting-control">
-          <span className="switch-label">{fullscreen ? t.settings.on : t.settings.off}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={fullscreen}
-            className={`switch-pill ${fullscreen ? "on" : ""}`}
-            onClick={onToggleFullscreen}
-          >
-            <span className="switch-knob" />
-          </button>
-        </div>
+        <SegmentedSwitch
+          checked={fullscreen}
+          offLabel={t.settings.off}
+          onLabel={t.settings.on}
+          label={t.settings.fullscreenTitle}
+          onToggle={onToggleFullscreen}
+        />
       </div>
       <div className="setting-row">
         <div>
@@ -856,23 +940,66 @@ function SettingsPage({
           <strong><Snowflake size={14} className="inline-icon" /> {t.settings.winterTitle}</strong>
           <span>{t.settings.winterDesc}</span>
         </div>
-        <div className="setting-control">
-          <span className="switch-label">{winterMode ? t.settings.on : t.settings.off}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={winterMode}
-            className={`switch-pill ${winterMode ? "on" : ""}`}
-            onClick={onToggleWinter}
-          >
-            <span className="switch-knob" />
-          </button>
-        </div>
+        <SegmentedSwitch
+          checked={winterMode}
+          offLabel={t.settings.off}
+          onLabel={t.settings.on}
+          label={t.settings.winterTitle}
+          onToggle={onToggleWinter}
+        />
       </div>
       <div className="setting-row"><div><strong>{t.settings.scannerEngineTitle}</strong><span>{t.settings.scannerEngineDesc}</span></div><b>RUST</b></div>
       <div className="setting-row"><div><strong>{t.settings.historyStorageTitle}</strong><span>{t.settings.historyStorageDesc}</span></div><b>SQLITE</b></div>
       <div className="setting-row"><div><strong>{t.settings.networkPrivacyTitle}</strong><span>{t.settings.networkPrivacyDesc}</span></div><b>{t.settings.localOnlyBadge}</b></div>
     </section>
+  );
+}
+
+function SegmentedSwitch({
+  checked,
+  offLabel,
+  onLabel,
+  label,
+  onToggle,
+}: {
+  checked: boolean;
+  offLabel: string;
+  onLabel: string;
+  label: string;
+  onToggle: () => void;
+}) {
+  return (
+    <div
+      className={`segmented-control ${checked ? "is-on" : ""}`}
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === " " || event.key === "Enter") {
+          event.preventDefault();
+          onToggle();
+        }
+      }}
+    >
+      <span className="segmented-thumb" aria-hidden="true" />
+      <button
+        type="button"
+        tabIndex={-1}
+        className={!checked ? "active" : ""}
+        onClick={() => { if (checked) onToggle(); }}
+      >
+        {offLabel}
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        className={checked ? "active" : ""}
+        onClick={() => { if (!checked) onToggle(); }}
+      >
+        {onLabel}
+      </button>
+    </div>
   );
 }
 
