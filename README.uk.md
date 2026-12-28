@@ -3,6 +3,15 @@
 </h1>
 
 <p align="center">
+  <a href="https://github.com/y-lebid/beacon-net/releases/tag/desktop-v1.0.0"><img src="https://img.shields.io/badge/Desktop-v1.0.0-4B89FF?style=flat-square&logo=rust&logoColor=white" alt="Desktop v1.0.0"></a>
+  <a href="https://pypi.org/project/beacon-net/"><img src="https://img.shields.io/pypi/v/beacon-net?style=flat-square&label=CLI&color=3B82F6" alt="PyPI CLI"></a>
+  <img src="https://img.shields.io/badge/UI-100%25%20Rust%20%28Leptos%20%2B%20Tauri%202%29-EA580C?style=flat-square" alt="100% Rust">
+  <img src="https://img.shields.io/badge/%D0%9C%D0%BE%D0%B2%D0%B8-14%20%28CJK%20%D1%96%20RTL%29-10B981?style=flat-square" alt="14 мов">
+  <img src="https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B8-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-64748B?style=flat-square" alt="Windows, Linux, macOS">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/%D0%9B%D1%96%D1%86%D0%B5%D0%BD%D0%B7%D1%96%D1%8F-MIT-A855F7?style=flat-square" alt="MIT License"></a>
+</p>
+
+<p align="center">
   <a href="#встановлення"><b>Встановлення</b></a>
   &nbsp;·&nbsp;
   <a href="#перемикання-рушія">Рушії</a>
@@ -10,6 +19,8 @@
   <a href="#програма-для-компютера">Програма</a>
   &nbsp;·&nbsp;
   <a href="#розробка">Розробка</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/y-lebid/beacon-net/discussions">Discussions</a>
   &nbsp;·&nbsp;
   <a href="README.md">English</a>
 </p>
@@ -61,7 +72,7 @@ beacon --history --json
 
 Beacon Desktop (`v1.0.0`) — **100% нативна Rust-програма**, побудована на **Tauri 2** та **Leptos** (Rust → WebAssembly через Trunk), повністю без TypeScript, React і Node.js. Сканування сокетів, класифікація, список довіри, керування вікном, автооновлення й історія SQLite працюють у нативному Rust. Додаток підтримує **14 мов інтерфейсу** (англійська, українська, польська, німецька, іспанська, французька, італійська, португальська, турецька, спрощена китайська, японська, корейська, арабська з підтримкою RTL та гінді), тему Flagship Studio Dark і зимовий режим. Термінальний пакет залишається окремою програмою на Python.
 
-![Beacon Desktop: live radar та інспектор з’єднання](assets/desktop.png)
+<img width="1400" height="937" alt="Beacon Desktop v1.0.0 — Live Radar та інспектор з’єднання" src="https://github.com/user-attachments/assets/eee25582-4c69-440f-9c25-1ca08a27c360" />
 
 Завантажуйте готові збірки на сторінці [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
 

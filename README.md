@@ -3,6 +3,15 @@
 </h1>
 
 <p align="center">
+  <a href="https://github.com/y-lebid/beacon-net/releases/tag/desktop-v1.0.0"><img src="https://img.shields.io/badge/Desktop-v1.0.0-4B89FF?style=flat-square&logo=rust&logoColor=white" alt="Desktop v1.0.0"></a>
+  <a href="https://pypi.org/project/beacon-net/"><img src="https://img.shields.io/pypi/v/beacon-net?style=flat-square&label=CLI&color=3B82F6" alt="PyPI CLI"></a>
+  <img src="https://img.shields.io/badge/UI-100%25%20Rust%20%28Leptos%20%2B%20Tauri%202%29-EA580C?style=flat-square" alt="100% Rust">
+  <img src="https://img.shields.io/badge/Languages-14%20%28incl.%20CJK%20%26%20RTL%29-10B981?style=flat-square" alt="14 Languages">
+  <img src="https://img.shields.io/badge/Platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-64748B?style=flat-square" alt="Windows, Linux, macOS">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-A855F7?style=flat-square" alt="MIT License"></a>
+</p>
+
+<p align="center">
   <a href="#download"><b>Download</b></a>
   &nbsp;·&nbsp;
   <a href="#engine-switch">Engine switch</a>
@@ -10,6 +19,8 @@
   <a href="#desktop-application">Desktop app</a>
   &nbsp;·&nbsp;
   <a href="#build">Build</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/y-lebid/beacon-net/discussions">Discussions</a>
   &nbsp;·&nbsp;
   <a href="README.uk.md">Українська</a>
 </p>
@@ -61,8 +72,7 @@ Press `E` in the live terminal view to switch between Python and Rust during a s
 
 Beacon Desktop (`v1.0.0`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
 
-<img width="1400" height="937" alt="Screenshot From 2026-12-28 10-29-22" src="https://github.com/user-attachments/assets/eee25582-4c69-440f-9c25-1ca08a27c360" />
-
+<img width="1400" height="937" alt="Beacon Desktop v1.0.0 — Live Radar and Inspector" src="https://github.com/user-attachments/assets/eee25582-4c69-440f-9c25-1ca08a27c360" />
 
 Download prebuilt packages from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
 
