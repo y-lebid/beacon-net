@@ -37,11 +37,10 @@ htmlcov/
 /target/
 native/rust/target/
 desktop/src-tauri/target/
+desktop/ui/target/
 desktop/target/
-desktop/node_modules/
 desktop/frontend/dist/
 desktop/dist/
-desktop/*.tsbuildinfo
 desktop/src-tauri/gen/
 desktop/src-tauri/target/release/bundle/
 desktop/release_assets/

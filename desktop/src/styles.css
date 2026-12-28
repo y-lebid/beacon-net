@@ -1,6 +1,6 @@
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("../assets/JetBrainsMono-Regular.ttf") format("truetype");
+  src: url("/assets/JetBrainsMono-Regular.ttf") format("truetype");
   font-style: normal;
   font-weight: 400;
   font-display: swap;
@@ -38,7 +38,7 @@
   --status-info: #4B89FF;
 
   /* TYPOGRAPHY */
-  --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Noto Sans", system-ui, sans-serif;
+  --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans", "Malgun Gothic", "Noto Sans CJK SC", "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 
   /* RADII */
@@ -787,11 +787,14 @@ button { color: inherit; }
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  min-width: 184px;
+  min-width: 344px;
+  max-height: 360px;
+  overflow-y: auto;
   z-index: 40;
   display: grid;
-  gap: 3px;
-  padding: 5px;
+  grid-template-columns: repeat(2, minmax(156px, 1fr));
+  gap: 4px;
+  padding: 6px;
   border: 1px solid var(--glass-pill-border);
   border-radius: 16px;
   background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
@@ -1182,4 +1185,63 @@ button { color: inherit; }
   border-color: rgba(255, 255, 255, 0.09);
   backdrop-filter: blur(18px) saturate(130%);
   -webkit-backdrop-filter: blur(18px) saturate(130%);
+}
+
+/* RTL layout refinements (Arabic) */
+html[dir="rtl"] .window-shell {
+  direction: ltr;
+}
+html[dir="rtl"] .sidebar,
+html[dir="rtl"] .main-pane,
+html[dir="rtl"] .inspector,
+html[dir="rtl"] .modal-backdrop,
+html[dir="rtl"] .toast {
+  direction: rtl;
+}
+html[dir="rtl"] .global-search input {
+  direction: rtl;
+  text-align: right;
+}
+html[dir="rtl"] .nav-item {
+  text-align: right;
+}
+html[dir="rtl"] .nav-indicator {
+  margin-left: 0;
+  margin-right: auto;
+}
+html[dir="rtl"] .inline-icon {
+  margin-right: 0;
+  margin-left: 5px;
+}
+html[dir="rtl"] .language-popover {
+  right: auto;
+  left: 0;
+}
+html[dir="rtl"] .language-option {
+  text-align: right;
+}
+html[dir="rtl"] .segmented-thumb {
+  left: auto;
+  right: 3px;
+}
+html[dir="rtl"] .segmented-control.is-on .segmented-thumb {
+  transform: translateX(-100%);
+}
+html[dir="rtl"] .connection-table th,
+html[dir="rtl"] .connection-table td {
+  text-align: right;
+}
+html[dir="rtl"] .endpoint-cell,
+html[dir="rtl"] .mono,
+html[dir="rtl"] .metric-value,
+html[dir="rtl"] .engine-metric,
+html[dir="rtl"] .inspector-path,
+html[dir="rtl"] .activity-axis,
+html[dir="rtl"] .global-search kbd {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html[dir="rtl"] .filter-pill-slider {
+  left: 0;
+  right: auto;
 }

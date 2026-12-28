@@ -5,9 +5,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-foreach ($command in @("npm", "cargo")) {
+foreach ($command in @("cargo", "trunk")) {
     if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
-        throw "$command was not found. Install Node.js LTS and Rust, then reopen PowerShell."
+        throw "$command was not found. Install Rust (`wasm32-unknown-unknown` target), `trunk`, and `tauri-cli`, then reopen PowerShell."
     }
 }
 
@@ -15,12 +15,8 @@ $desktopDir = $PSScriptRoot
 
 Push-Location $desktopDir
 try {
-    Write-Host "Installing desktop frontend dependencies..." -ForegroundColor Cyan
-    npm ci
-    if ($LASTEXITCODE -ne 0) { throw "npm ci failed with exit code $LASTEXITCODE." }
-
-    Write-Host "Building Beacon Desktop Windows installer..." -ForegroundColor Cyan
-    npm run tauri build -- --bundles nsis
+    Write-Host "Building Beacon Desktop Windows installer (100% Rust)..." -ForegroundColor Cyan
+    cargo tauri build --bundles nsis
     if ($LASTEXITCODE -ne 0) { throw "Tauri build failed with exit code $LASTEXITCODE." }
 }
 finally {

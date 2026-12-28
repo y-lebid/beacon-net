@@ -59,7 +59,7 @@ Press `E` in the live terminal view to switch between Python and Rust during a s
 
 ## Desktop application
 
-Beacon Desktop is a separate native application with a React interface inside Tauri 2. Socket scanning, classification, trust storage, and SQLite history run in Rust. The terminal package remains a separate Python application.
+Beacon Desktop (`v1.0.0`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
 
 ![Beacon Desktop live radar and connection inspector](assets/desktop.png)
 
@@ -69,15 +69,16 @@ Download prebuilt packages from [GitHub Releases](https://github.com/y-lebid/bea
 - **Linux (`x64` / `ARM64`):** `.deb` and `.rpm` (recommended for desktop shortcuts and in-app updates), plus portable `.AppImage` and `.tar.gz`
 - **macOS (`Apple Silicon` / `Intel`):** `.dmg` installer (`Beacon-*-macos-arm64.dmg`, `Beacon-*-macos-x64.dmg`). Builds are ad-hoc signed; on first launch, if Gatekeeper blocks the app, click **Open Anyway** in **System Settings → Privacy & Security** (or run `xattr -cr /Applications/Beacon.app`).
 
-To run the desktop app locally, install Node.js LTS, Rust, and the Windows WebView2 runtime, then run:
+To run the desktop app locally, install Rust (with the `wasm32-unknown-unknown` target), `trunk`, and `tauri-cli` (plus WebView2 on Windows or WebKitGTK 4.1 on Linux), then run:
 
 ```console
+rustup target add wasm32-unknown-unknown
+cargo install --locked trunk tauri-cli
 cd desktop
-npm install
-npm run tauri dev
+cargo tauri dev
 ```
 
-The first run downloads the JavaScript and Rust dependencies. Build the Windows executable and installer with `npm run tauri build`. Linux builds produce AppImage, Debian (`.deb`), and RPM (`.rpm`) packages. macOS builds produce `.app` bundles and `.dmg` installers. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
+Build native executables and installers with `cargo tauri build`. Windows builds produce NSIS setup and portable executables. Linux builds produce AppImage, Debian (`.deb`), and RPM (`.rpm`) packages. macOS builds produce `.app` bundles and `.dmg` installers. Desktop release packaging is handled separately from the terminal CLI and PyPI workflows.
 
 ## Local data
 

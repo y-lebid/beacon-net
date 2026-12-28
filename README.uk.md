@@ -59,7 +59,7 @@ beacon --history --json
 
 ## Програма для комп’ютера
 
-Beacon Desktop — окрема програма з інтерфейсом React у Tauri 2. Сканування сокетів, класифікація, список довіри й історія SQLite працюють на Rust. Термінальний пакет залишається окремою програмою на Python.
+Beacon Desktop (`v1.0.0`) — **100% нативна Rust-програма**, побудована на **Tauri 2** та **Leptos** (Rust → WebAssembly через Trunk), повністю без TypeScript, React і Node.js. Сканування сокетів, класифікація, список довіри, керування вікном, автооновлення й історія SQLite працюють у нативному Rust. Додаток підтримує **14 мов інтерфейсу** (англійська, українська, польська, німецька, іспанська, французька, італійська, португальська, турецька, спрощена китайська, японська, корейська, арабська з підтримкою RTL та гінді), тему Flagship Studio Dark і зимовий режим. Термінальний пакет залишається окремою програмою на Python.
 
 ![Beacon Desktop: live radar та інспектор з’єднання](assets/desktop.png)
 
@@ -69,15 +69,16 @@ Beacon Desktop — окрема програма з інтерфейсом React
 - **Linux (`x64` / `ARM64`):** `.deb` та `.rpm` (рекомендовано для автоярлика та автооновлень), а також портативні `.AppImage` і `.tar.gz`
 - **macOS (`Apple Silicon` / `Intel`):** образ `.dmg` (`Beacon-*-macos-arm64.dmg`, `Beacon-*-macos-x64.dmg`). Збірки мають ad-hoc підпис; якщо під час першого запуску Gatekeeper блокує програму, натисніть **Open Anyway** у **System Settings → Privacy & Security** (або виконайте `xattr -cr /Applications/Beacon.app`).
 
-Для локального запуску потрібні Node.js LTS, Rust і WebView2 у Windows:
+Для локального запуску потрібні Rust (із таргетом `wasm32-unknown-unknown`), `trunk` і `tauri-cli` (та WebView2 у Windows або WebKitGTK 4.1 у Linux):
 
 ```console
+rustup target add wasm32-unknown-unknown
+cargo install --locked trunk tauri-cli
 cd desktop
-npm install
-npm run tauri dev
+cargo tauri dev
 ```
 
-Збірка для Windows створює executable та інсталятор. Linux-збірка створює AppImage, Debian (`.deb`) та RPM (`.rpm`) пакети. macOS-збірка створює `.app` та `.dmg` інсталятори. Пакування desktop-програми відокремлене від CLI та PyPI.
+Збірка через `cargo tauri build` створює executable та інсталятор для Windows, AppImage, Debian (`.deb`) і RPM (`.rpm`) пакети для Linux, а також `.app` і `.dmg` для macOS. Пакування desktop-програми відокремлене від CLI та PyPI.
 
 ## Локальні дані
 

@@ -1,0 +1,13 @@
+[build]
+target = "ui/index.html"
+dist = "frontend/dist"
+public_url = "/"
+
+[watch]
+watch = ["ui/src", "ui/index.html", "src/styles.css", "public", "assets"]
+ignore = ["src-tauri", "target", "frontend", "ui/target"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 1420
+open = false
