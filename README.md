@@ -61,7 +61,8 @@ Press `E` in the live terminal view to switch between Python and Rust during a s
 
 Beacon Desktop (`v1.0.0`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
 
-![Beacon Desktop live radar and connection inspector](assets/desktop.png)
+<img width="1400" height="937" alt="Screenshot From 2026-12-28 10-29-22" src="https://github.com/user-attachments/assets/eee25582-4c69-440f-9c25-1ca08a27c360" />
+
 
 Download prebuilt packages from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
 
