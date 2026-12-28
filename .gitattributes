@@ -8,3 +8,4 @@
 *.icns binary
 *.ttf binary
 Cargo.lock linguist-generated=true
+desktop/assets/icons/*.svg linguist-vendored=true
