@@ -93,3 +93,29 @@ def test_scan_filters_and_groups_sockets():
     assert results[0]["provider"] == "GitHub"
     assert results[0]["count"] == 2
     assert results[0]["signal"] == "LOCKED"
+    assert results[0]["signal_reason"] == "Trusted process uses a standard remote port"
+
+
+def test_ipv4_mapped_ipv6_normalization_and_reclassify():
+    assert NetworkMonitor.normalize_ip("::ffff:140.82.112.26") == "140.82.112.26"
+    assert NetworkMonitor.is_non_public_ip("::ffff:127.0.0.1")
+    assert not NetworkMonitor.is_non_public_ip("::ffff:140.82.112.26")
+
+    rows = [
+        {
+            "pid": 42,
+            "process": "firefox",
+            "remote_ip": "140.82.112.26",
+            "remote_port": 443,
+            "status": "ESTABLISHED",
+            "signal": "UNKNOWN",
+            "signal_reason": "Process is not in the local trust ledger",
+        }
+    ]
+    monitor = NetworkMonitor(trusted_processes=set(), resolve_dns=False)
+    try:
+        monitor.reclassify(rows, {"firefox"})
+        assert rows[0]["signal"] == "LOCKED"
+        assert rows[0]["signal_reason"] == "Trusted process uses a standard remote port"
+    finally:
+        monitor.shutdown()

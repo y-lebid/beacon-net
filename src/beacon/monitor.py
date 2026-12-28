@@ -233,9 +233,22 @@ class NetworkMonitor:
         return None
 
     @staticmethod
+    def normalize_ip(ip: str) -> str:
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(addr)
+
+    @staticmethod
     def is_non_public_ip(ip: str) -> bool:
         try:
-            return not ipaddress.ip_address(ip).is_global
+            addr = ipaddress.ip_address(ip)
+            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+                addr = addr.ipv4_mapped
+            return not addr.is_global
         except ValueError:
             return True
 
@@ -247,6 +260,28 @@ class NetworkMonitor:
         if port not in (80, 443, 53):
             return "PORT-DRIFT"
         return "LOCKED"
+
+    def get_signal_reason(self, process_name: str, port: int, status: str) -> str:
+        if status != "ESTABLISHED":
+            return "Connection is not established"
+        if process_name.lower() not in self.trusted_processes:
+            return "Process is not in the local trust ledger"
+        if port not in (80, 443, 53):
+            return "Trusted process uses a non-standard remote port"
+        return "Trusted process uses a standard remote port"
+
+    def reclassify(
+        self, connections: list[dict], whitelist: set[str] | None = None
+    ) -> None:
+        """Re-evaluates signal & reason for existing rows after a trust policy change."""
+        if whitelist is not None:
+            self.set_trusted_processes(whitelist)
+        for item in connections:
+            proc = str(item.get("process", ""))
+            port = int(item.get("remote_port", 0))
+            status = str(item.get("status", "UNKNOWN"))
+            item["signal"] = self.get_signal_level(proc, port, status)
+            item["signal_reason"] = self.get_signal_reason(proc, port, status)
 
     def scan(
         self,
@@ -264,16 +299,17 @@ class NetworkMonitor:
         self.last_error = getattr(self.engine, "last_error", None)
 
         for sock in raw_sockets:
-            if sock.status == "TIME_WAIT" or self.is_non_public_ip(sock.remote_ip):
+            remote_ip = self.normalize_ip(sock.remote_ip)
+            if sock.status == "TIME_WAIT" or self.is_non_public_ip(remote_ip):
                 continue
 
-            hostname = self.get_hostname(sock.remote_ip)
+            hostname = self.get_hostname(remote_ip)
             provider = self.get_provider(hostname)
 
             key = (
                 sock.pid,
                 sock.process,
-                sock.remote_ip,
+                remote_ip,
                 sock.remote_port,
                 sock.status,
             )
@@ -289,7 +325,7 @@ class NetworkMonitor:
                     "pid": sock.pid,
                     "process": sock.process,
                     "exe_path": sock.exe_path,
-                    "remote_ip": sock.remote_ip,
+                    "remote_ip": remote_ip,
                     "hostname": hostname,
                     "provider": provider,
                     "remote_port": sock.remote_port,
@@ -298,6 +334,9 @@ class NetworkMonitor:
                     else [],
                     "status": sock.status,
                     "signal": self.get_signal_level(
+                        sock.process, sock.remote_port, sock.status
+                    ),
+                    "signal_reason": self.get_signal_reason(
                         sock.process, sock.remote_port, sock.status
                     ),
                     "count": 1,

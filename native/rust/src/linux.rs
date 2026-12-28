@@ -7,7 +7,25 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
-use crate::{tcp_state_name, RawSocketRecord};
+use crate::RawSocketRecord;
+
+/// Maps Linux kernel `TCP_*` socket states (`include/net/tcp_states.h`) to canonical names.
+fn linux_tcp_state_name(state: u32) -> &'static str {
+    match state {
+        1 => "ESTABLISHED",
+        2 => "SYN_SENT",
+        3 => "SYN_RECV",
+        4 => "FIN_WAIT1",
+        5 => "FIN_WAIT2",
+        6 => "TIME_WAIT",
+        7 => "CLOSED",
+        8 => "CLOSE_WAIT",
+        9 => "LAST_ACK",
+        10 => "LISTEN",
+        11 => "CLOSING",
+        _ => "UNKNOWN",
+    }
+}
 
 const NETLINK_SOCK_DIAG: libc::c_int = 4;
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
@@ -175,7 +193,11 @@ fn parse_addr_port(token: &str, is_v6: bool) -> Option<(String, u16, bool)> {
     let port = u16::from_str_radix(port_hex, 16).ok()?;
     if is_v6 {
         let ip = parse_ipv6_hex(ip_hex)?;
-        Some((ip.to_string(), port, ip.is_unspecified()))
+        if let Some(v4) = ip.to_ipv4_mapped() {
+            Some((v4.to_string(), port, v4.is_unspecified()))
+        } else {
+            Some((ip.to_string(), port, ip.is_unspecified()))
+        }
     } else {
         let ip = parse_ipv4_hex(ip_hex)?;
         Some((ip.to_string(), port, ip.is_unspecified()))
@@ -241,7 +263,7 @@ fn parse_proc_net_fallback(
             local_port,
             remote_ip,
             remote_port,
-            status: tcp_state_name(state_num),
+            status: linux_tcp_state_name(state_num),
         });
     }
 }
@@ -345,7 +367,11 @@ fn query_netlink_family(
                             octets[i * 4..(i + 1) * 4].copy_from_slice(&word.to_ne_bytes());
                         }
                         let ip = Ipv6Addr::from(octets);
-                        (ip.to_string(), ip.is_unspecified())
+                        if let Some(v4) = ip.to_ipv4_mapped() {
+                            (v4.to_string(), v4.is_unspecified())
+                        } else {
+                            (ip.to_string(), ip.is_unspecified())
+                        }
                     } else {
                         (String::new(), true)
                     };
@@ -360,7 +386,7 @@ fn query_netlink_family(
                             local_port,
                             remote_ip,
                             remote_port,
-                            status: tcp_state_name(diag.idiag_state as u32),
+                            status: linux_tcp_state_name(diag.idiag_state as u32),
                         });
                     }
                 }

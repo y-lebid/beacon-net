@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.0
+
+- Fixed a critical Linux Rust scanner bug in `native/rust/src/linux.rs` where kernel `TCP_*` socket states were mapped using Windows `MIB_TCP_STATE` constants (causing active `ESTABLISHED` Linux connections to appear as `CLOSED` / `STANDBY`), and added IPv4-mapped IPv6 (`::ffff:x.x.x.x`) normalization across both Rust and Python scanners.
+- Upgraded `PythonEngine` to scan TCP sockets (`kind="tcp"`) without stray UDP `NONE` entries, added a 5-second PID metadata cache (~3× faster Linux scans), and added `last_error` parity in `RustEngine`.
+- Fixed TUI engine-switch race conditions with a scan generation guard, surfaced unexpected background scan errors in the error banner, and added instant live reclassification (`monitor.reclassify`) when toggling Trust (`T`) even while paused.
+- Fixed multi-byte UTF-8 input in `/` search on Linux/macOS and added `Home`, `End`, and `Delete` key support in `KeyReader`.
+- Redesigned the terminal TUI in the **Flagship Studio Dark** palette (aligned with Beacon Desktop v1.0), featuring a live Unicode activity sparkline (`▁▂▃▄▅▆▇█`), proportional signal distribution bar, upgraded Inspector with human-readable signal reasons, and consistent `×N` / `[Provider]` formatting across live, `--once`, and `--history` views.
+
+## Desktop 1.0.1
+
+- Fixed Linux TCP socket state decoding in the native Rust scanner (`native/rust/src/linux.rs`) so active Linux connections accurately report `ESTABLISHED` (`UNKNOWN` / `LOCKED` / `PORT-DRIFT`) instead of `CLOSED` / `STANDBY`, and unwrapped IPv4-mapped IPv6 addresses (`::ffff:x.x.x.x` → `x.x.x.x`).
+
 ## Desktop 1.0.0
 
 - Rewrote **Beacon Desktop** in **100% pure Rust** using **Tauri 2 + Leptos (Rust → WebAssembly via Trunk)**, completely removing TypeScript, React, Node.js, npm, and Vite while preserving 1-to-1 visual and functional parity.

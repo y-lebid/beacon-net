@@ -179,6 +179,34 @@ def test_dashboard_renders_narrow_and_with_error_banner():
         engine_name="rust",
         scan_ms=0.85,
         error_message="Permission denied reading system sockets.",
+        activity_history=[2, 4, 3, 5, 4],
     )
     assert rendered is not None
+
+
+def test_home_end_and_immediate_trust_reclassification(monkeypatch):
+    from beacon.monitor import NetworkMonitor
+    from beacon.tui_input import _utf8_seq_len
+
+    assert _utf8_seq_len(ord("a")) == 1
+    assert _utf8_seq_len("ї".encode("utf-8")[0]) == 2
+    assert _utf8_seq_len("中".encode("utf-8")[0]) == 3
+
+    rows = sample_connections()
+    state = TuiState(selected_idx=0, paused=True)
+    assert cli._handle_key("END", state, rows, [], set(), 1.0)[1]
+    assert state.selected_idx == len(rows) - 1
+    assert cli._handle_key("HOME", state, rows, [], set(), 1.0)[1]
+    assert state.selected_idx == 0
+
+    monitor = NetworkMonitor(trusted_processes=set(), resolve_dns=False)
+    wl: set[str] = set()
+    state.selected_idx = 1  # suspicious.exe on port 4444
+    monkeypatch.setattr(cli, "add_trusted_process", lambda _p: None)
+    try:
+        assert cli._handle_key("t", state, rows, [], wl, 1.0, monitor=monitor)[1]
+        assert "suspicious.exe" in wl
+        assert rows[1]["signal"] == "PORT-DRIFT"
+    finally:
+        monitor.shutdown()
 

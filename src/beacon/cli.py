@@ -210,7 +210,7 @@ def _handle_key(
         if key in ("ENTER", "ESC"):
             state.search_active = False
             return False, True, False
-        if key == "BACKSPACE":
+        if key in ("BACKSPACE", "DELETE"):
             if state.search_query:
                 state.search_query = state.search_query[:-1]
                 state.selected_idx = 0
@@ -226,13 +226,13 @@ def _handle_key(
     max_idx = max(0, total_items - 1)
     jump = max(1, page_size)
 
-    if key == "G":
+    if key in ("G", "END"):
         if state.selected_idx != max_idx:
             state.selected_idx = max_idx
             return False, True, False
         return False, False, False
 
-    if key == "g":
+    if key in ("g", "HOME"):
         if state.selected_idx != 0:
             state.selected_idx = 0
             return False, True, False
@@ -347,6 +347,8 @@ def _handle_key(
             add_trusted_process(normalized)
             whitelist.add(normalized)
             _set_flash(state, f"Trusted '{proc}'", now)
+        if monitor is not None and hasattr(monitor, "reclassify"):
+            monitor.reclassify(connections, whitelist)
         return False, True, False
 
     return False, False, False
@@ -413,19 +415,26 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
     connections: list[dict] = monitor.scan(whitelist=whitelist, limit=args.top)
     db.record_connections(connections)
     history_records: list[dict] = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
+    activity_history: list[int] = [
+        sum(int(item.get("count", 1)) for item in connections)
+    ]
 
     last_scan_at = time.monotonic()
     last_sig: tuple | None = None
-    scan_queue: queue.SimpleQueue[tuple[set[str], list[dict]]] = queue.SimpleQueue()
+    scan_queue: queue.SimpleQueue[tuple[int, set[str], list[dict], str | None]] = (
+        queue.SimpleQueue()
+    )
     scan_inflight = False
+    scan_generation = 0
 
-    def _launch_background_scan() -> None:
+    def _launch_background_scan(generation: int) -> None:
         try:
             wl = load_whitelist()
             scanned = monitor.scan(whitelist=wl, limit=args.top)
-            scan_queue.put((wl, scanned))
-        except Exception:
-            scan_queue.put((set(whitelist), list(connections)))
+            err = getattr(monitor, "last_error", None)
+            scan_queue.put((generation, wl, scanned, err))
+        except Exception as exc:
+            scan_queue.put((generation, set(whitelist), list(connections), str(exc)))
 
     try:
         with (
@@ -444,6 +453,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     engine_transition_from=state.engine_transition_from,
                     engine_transition_progress=1.0,
                     error_message=getattr(monitor, "last_error", None),
+                    activity_history=activity_history,
                 ),
                 console=console,
                 auto_refresh=False,
@@ -481,19 +491,28 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
 
                 while True:
                     try:
-                        wl, scanned = scan_queue.get_nowait()
+                        gen, wl, scanned, scan_err = scan_queue.get_nowait()
                     except queue.Empty:
                         break
                     scan_inflight = False
+                    if gen != scan_generation:
+                        continue
                     whitelist = wl
                     connections = scanned
+                    if scan_err is not None and hasattr(monitor, "last_error"):
+                        monitor.last_error = scan_err
                     db.record_connections(connections)
+                    activity_history.append(
+                        sum(int(item.get("count", 1)) for item in connections)
+                    )
+                    if len(activity_history) > 60:
+                        del activity_history[:-60]
                     if state.view == "history":
                         history_records = db.fetch_history(limit=DEFAULT_HISTORY_LIMIT)
                     last_scan_at = now
                     dirty = True
 
-                page_size = max(1, console.size.height - 14)
+                page_size = max(1, console.size.height - 15)
                 while True:
                     key = reader.poll()
                     if key is None:
@@ -516,6 +535,8 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     if changed:
                         dirty = True
                     if monitor.engine_name != engine_before:
+                        scan_generation += 1
+                        scan_inflight = False
                         last_scan_at = now - args.interval
                         transition_progress = 0.0
 
@@ -527,6 +548,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                     scan_inflight = True
                     threading.Thread(
                         target=_launch_background_scan,
+                        args=(scan_generation,),
                         name="beacon-scan",
                         daemon=True,
                     ).start()
@@ -557,6 +579,7 @@ def run_tui(args: argparse.Namespace, console: Console) -> int:
                             engine_transition_from=state.engine_transition_from,
                             engine_transition_progress=transition_progress,
                             error_message=current_error,
+                            activity_history=activity_history,
                         ),
                         refresh=True,
                     )
