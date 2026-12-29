@@ -252,10 +252,50 @@ class NetworkMonitor:
         except ValueError:
             return True
 
+    @staticmethod
+    def trust_lookup_candidates(process_name: str) -> list[str]:
+        """Returns normalized process name + cross-platform aliases (mirrors Desktop)."""
+        lower = process_name.strip().lower()
+        candidates: list[str] = []
+
+        def push_unique(value: str) -> None:
+            if value and value not in candidates:
+                candidates.append(value)
+
+        push_unique(lower)
+
+        base_names = [lower]
+        if " helper" in lower:
+            helper_base = lower.split(" helper", 1)[0].strip()
+            if helper_base:
+                push_unique(f"{helper_base} helper")
+                push_unique(helper_base)
+                base_names.append(helper_base)
+
+        aliases = {
+            "google chrome": "chrome",
+            "microsoft edge": "msedge.exe",
+            "steam_osx": "steam",
+            "steamwebhelper": "steam",
+            "visual studio code": "code",
+        }
+        for name in base_names:
+            target = aliases.get(name)
+            if target:
+                push_unique(target)
+
+        return candidates
+
+    def is_trusted(self, process_name: str) -> bool:
+        return any(
+            candidate in self.trusted_processes
+            for candidate in self.trust_lookup_candidates(process_name)
+        )
+
     def get_signal_level(self, process_name: str, port: int, status: str) -> str:
         if status != "ESTABLISHED":
             return "STANDBY"
-        if process_name.lower() not in self.trusted_processes:
+        if not self.is_trusted(process_name):
             return "UNKNOWN"
         if port not in (80, 443, 53):
             return "PORT-DRIFT"
@@ -264,7 +304,7 @@ class NetworkMonitor:
     def get_signal_reason(self, process_name: str, port: int, status: str) -> str:
         if status != "ESTABLISHED":
             return "Connection is not established"
-        if process_name.lower() not in self.trusted_processes:
+        if not self.is_trusted(process_name):
             return "Process is not in the local trust ledger"
         if port not in (80, 443, 53):
             return "Trusted process uses a non-standard remote port"
@@ -345,7 +385,10 @@ class NetworkMonitor:
         results = list(grouped.values())
         for result in results:
             result["local_ports"].sort()
-        ordered = sorted(results, key=lambda x: (x["process"].lower(), x["hostname"]))
+        ordered = sorted(
+            results,
+            key=lambda x: (x["process"].lower(), x["remote_ip"], x["remote_port"]),
+        )
         if limit is not None and limit > 0:
             return ordered[:limit]
         return ordered

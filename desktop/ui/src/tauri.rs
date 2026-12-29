@@ -11,6 +11,10 @@ pub struct Connection {
     pub exe_path: String,
     pub local_port: u16,
     pub remote_ip: String,
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub provider: Option<String>,
     pub remote_port: u16,
     pub status: String,
     pub signal: String,
@@ -30,17 +34,39 @@ impl Connection {
             self.pid, self.local_port, self.remote_ip, self.remote_port
         )
     }
+
+    pub fn display_host(&self) -> &str {
+        if self.hostname.is_empty() {
+            &self.remote_ip
+        } else {
+            &self.hostname
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct HistoryRow {
     pub process: String,
     pub remote_ip: String,
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub provider: Option<String>,
     pub remote_port: u16,
     pub signal: String,
     pub hits: i64,
     pub first_seen: String,
     pub last_seen: String,
+}
+
+impl HistoryRow {
+    pub fn display_host(&self) -> &str {
+        if self.hostname.is_empty() {
+            &self.remote_ip
+        } else {
+            &self.hostname
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]

@@ -421,7 +421,20 @@ button { color: inherit; }
 .process-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--text-secondary); }
 .mono, .endpoint-cell { font-family: var(--font-mono); font-size: 12px !important; font-variant-numeric: tabular-nums; }
 .muted-cell { color: var(--text-secondary) !important; }
-.endpoint-cell { color: var(--text-primary) !important; }
+.endpoint-cell { color: var(--text-primary) !important; max-width: 340px; }
+.endpoint-wrap { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.endpoint-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.endpoint-host .endpoint-port { color: var(--text-secondary); }
+.endpoint-cell .provider-pill {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--status-info), transparent 60%);
+  background: color-mix(in srgb, var(--status-info) 12%, var(--bg-primary));
+  color: var(--radar-accent-soft);
+  font: 600 9.5px var(--font-mono);
+  letter-spacing: 0.01em;
+}
 .endpoint-cell span { color: var(--text-secondary); }
 .state-label { color: var(--text-secondary); font: 11px var(--font-mono); }
 .signal-badge { width: max-content; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--signal), transparent 45%); border-radius: 999px; color: var(--signal); background: var(--bg-primary); font: 600 10.5px var(--font-mono); }

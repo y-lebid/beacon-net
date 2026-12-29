@@ -117,5 +117,9 @@ def test_ipv4_mapped_ipv6_normalization_and_reclassify():
         monitor.reclassify(rows, {"firefox"})
         assert rows[0]["signal"] == "LOCKED"
         assert rows[0]["signal_reason"] == "Trusted process uses a standard remote port"
+        monitor.set_trusted_processes({"steam", "chrome"})
+        assert monitor.is_trusted("steamwebhelper")
+        assert monitor.is_trusted("Google Chrome Helper (Renderer)")
+        assert monitor.get_signal_level("steamwebhelper", 443, "ESTABLISHED") == "LOCKED"
     finally:
         monitor.shutdown()

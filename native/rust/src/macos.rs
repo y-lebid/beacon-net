@@ -83,7 +83,17 @@ pub fn collect_tcp_sockets() -> Vec<RawSocketRecord> {
             continue;
         };
 
-        if tcp_si.remote_port == 0 || tcp_si.remote_addr.is_unspecified() {
+        let (remote_ip, is_unspec) = match tcp_si.remote_addr {
+            std::net::IpAddr::V6(v6) => {
+                if let Some(v4) = v6.to_ipv4_mapped() {
+                    (v4.to_string(), v4.is_unspecified())
+                } else {
+                    (v6.to_string(), v6.is_unspecified())
+                }
+            }
+            other => (other.to_string(), other.is_unspecified()),
+        };
+        if tcp_si.remote_port == 0 || is_unspec {
             continue;
         }
 
@@ -95,7 +105,7 @@ pub fn collect_tcp_sockets() -> Vec<RawSocketRecord> {
             process,
             exe_path,
             local_port: tcp_si.local_port,
-            remote_ip: tcp_si.remote_addr.to_string(),
+            remote_ip,
             remote_port: tcp_si.remote_port,
             status: tcp_state_str(tcp_si.state),
         });

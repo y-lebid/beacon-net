@@ -1,17 +1,246 @@
 use chrono::Utc;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     net::IpAddr,
     path::PathBuf,
-    sync::mpsc::{self, Receiver, Sender, TryRecvError},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{self, Receiver, Sender, TryRecvError},
+    },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use _native_rust::scan_tcp_sockets;
 use rusqlite::{Connection, params};
 use serde::Serialize;
+
+const DNS_SUCCESS_TTL: Duration = Duration::from_secs(3600);
+const DNS_FAILURE_TTL: Duration = Duration::from_secs(300);
+const MAX_PENDING_DNS_LOOKUPS: usize = 256;
+const MAX_DNS_CACHE_ENTRIES: usize = 4096;
+const MAX_DNS_WORKERS: usize = 4;
+
+const PROVIDER_DOMAINS: &[(&str, &[&str])] = &[
+    (
+        "Google",
+        &[
+            "1e100.net",
+            "google.com",
+            "googleusercontent.com",
+            "googleapis.com",
+            "googlevideo.com",
+            "gvt1.com",
+        ],
+    ),
+    (
+        "Cloudflare",
+        &[
+            "cloudflare.com",
+            "cloudflare-dns.com",
+            "cloudflare.net",
+            "one.one.one.one",
+        ],
+    ),
+    (
+        "Discord",
+        &[
+            "discord.com",
+            "discord.gg",
+            "discord.media",
+            "discordapp.com",
+            "discordapp.net",
+            "discordapp.io",
+            "discordcdn.com",
+        ],
+    ),
+    (
+        "Microsoft",
+        &[
+            "microsoft.com",
+            "microsoftonline.com",
+            "microsoftonline-p.com",
+            "windows.net",
+            "azure.com",
+            "azure.net",
+            "azureedge.net",
+            "office.com",
+            "office365.com",
+            "outlook.com",
+            "live.com",
+            "msedge.net",
+            "msftconnecttest.com",
+            "msftncsi.com",
+        ],
+    ),
+    (
+        "Amazon AWS",
+        &[
+            "amazonaws.com",
+            "cloudfront.net",
+            "aws.amazon.com",
+            "amazon.com",
+        ],
+    ),
+    (
+        "GitHub",
+        &[
+            "github.com",
+            "githubusercontent.com",
+            "githubassets.com",
+            "github.io",
+        ],
+    ),
+    ("Fastly", &["fastly.net", "fastlylb.net", "fastly.com"]),
+    (
+        "Akamai",
+        &[
+            "akamai.net",
+            "akamaiedge.net",
+            "akamaitechnologies.com",
+            "edgekey.net",
+            "edgesuite.net",
+        ],
+    ),
+    (
+        "Apple",
+        &[
+            "apple.com",
+            "icloud.com",
+            "mzstatic.com",
+            "aaplimg.com",
+            "apple-dns.net",
+        ],
+    ),
+    (
+        "Meta",
+        &[
+            "facebook.com",
+            "fbcdn.net",
+            "instagram.com",
+            "cdninstagram.com",
+            "whatsapp.net",
+            "whatsapp.com",
+            "meta.com",
+        ],
+    ),
+    (
+        "Steam",
+        &[
+            "steampowered.com",
+            "steamcommunity.com",
+            "steamcontent.com",
+            "steamserver.net",
+            "steamstatic.com",
+            "valvesoftware.com",
+        ],
+    ),
+    ("Telegram", &["telegram.org", "t.me", "tdesktop.com", "telegra.ph"]),
+    ("DigitalOcean", &["digitalocean.com", "digitaloceanspaces.com"]),
+    ("Hetzner", &["hetzner.com", "hetzner.de", "your-server.de"]),
+    ("Oracle Cloud", &["oraclecloud.com", "oracle.com"]),
+    ("Twitch", &["twitch.tv", "ttvnw.net", "jtvnw.net"]),
+];
+
+fn detect_provider(hostname: &str) -> Option<String> {
+    let host = hostname.trim_end_matches('.').to_ascii_lowercase();
+    for (provider, domains) in PROVIDER_DOMAINS {
+        for domain in *domains {
+            if host == *domain
+                || (host.len() > domain.len()
+                    && host.ends_with(domain)
+                    && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
+            {
+                return Some((*provider).to_owned());
+            }
+        }
+    }
+    None
+}
+
+struct DnsCacheState {
+    entries: HashMap<String, (String, Instant)>,
+    pending: HashSet<String>,
+}
+
+struct ReverseDnsResolver {
+    state: Arc<Mutex<DnsCacheState>>,
+    active_workers: Arc<AtomicUsize>,
+}
+
+impl ReverseDnsResolver {
+    fn new() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(DnsCacheState {
+                entries: HashMap::with_capacity(256),
+                pending: HashSet::with_capacity(64),
+            })),
+            active_workers: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn resolve_or_enqueue(&self, ip: &str) -> String {
+        let now = Instant::now();
+        let should_spawn = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((host, expiry)) = guard.entries.get(ip) {
+                if *expiry > now {
+                    return host.clone();
+                }
+            }
+            guard.entries.remove(ip);
+            if !guard.pending.contains(ip)
+                && guard.pending.len() < MAX_PENDING_DNS_LOOKUPS
+                && self.active_workers.load(Ordering::Relaxed) < MAX_DNS_WORKERS
+            {
+                guard.pending.insert(ip.to_owned());
+                true
+            } else {
+                false
+            }
+        };
+
+        if should_spawn {
+            let ip_owned = ip.to_owned();
+            let state = Arc::clone(&self.state);
+            let workers = Arc::clone(&self.active_workers);
+            workers.fetch_add(1, Ordering::Relaxed);
+            thread::spawn(move || {
+                let (resolved, ttl) = match ip_owned
+                    .parse::<IpAddr>()
+                    .ok()
+                    .and_then(|addr| dns_lookup::lookup_addr(&addr).ok())
+                {
+                    Some(host) => {
+                        let cleaned = host.trim_end_matches('.').to_owned();
+                        if cleaned.is_empty() {
+                            (ip_owned.clone(), DNS_FAILURE_TTL)
+                        } else {
+                            (cleaned, DNS_SUCCESS_TTL)
+                        }
+                    }
+                    None => (ip_owned.clone(), DNS_FAILURE_TTL),
+                };
+
+                {
+                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if guard.entries.len() >= MAX_DNS_CACHE_ENTRIES {
+                        if let Some(first_key) = guard.entries.keys().next().cloned() {
+                            guard.entries.remove(&first_key);
+                        }
+                    }
+                    guard.entries.insert(ip_owned.clone(), (resolved, Instant::now() + ttl));
+                    guard.pending.remove(&ip_owned);
+                }
+                workers.fetch_sub(1, Ordering::Relaxed);
+            });
+        }
+
+        ip.to_owned()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ConnectionRow {
@@ -21,6 +250,8 @@ pub struct ConnectionRow {
     pub exe_path: String,
     pub local_port: u16,
     pub remote_ip: String,
+    pub hostname: String,
+    pub provider: Option<String>,
     pub remote_port: u16,
     pub status: String,
     pub signal: &'static str,
@@ -54,6 +285,8 @@ impl ConnectionRow {
 pub struct MonitorStore {
     db: Connection,
     trusted: HashSet<String>,
+    whitelist_stamp: Option<(SystemTime, u64)>,
+    baseline_first_seen: HashMap<(String, String, u16), String>,
     connections: Vec<ConnectionRow>,
     pub last_diff: SnapshotDiff,
     history: Vec<HistoryRow>,
@@ -67,12 +300,15 @@ pub struct MonitorStore {
     scan_rx: Receiver<(Vec<_native_rust::RawSocketRecord>, f32)>,
     scan_inflight: bool,
     config_dir: PathBuf,
+    dns: ReverseDnsResolver,
 }
 
 #[derive(Clone, Serialize)]
 pub struct HistoryRow {
     pub process: String,
     pub remote_ip: String,
+    pub hostname: String,
+    pub provider: Option<String>,
     pub remote_port: u16,
     pub signal: String,
     pub hits: i64,
@@ -123,6 +359,11 @@ fn migrate_connection_history(conn: &mut Connection) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+fn file_stamp(path: &PathBuf) -> Option<(SystemTime, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
 impl MonitorStore {
     pub fn open() -> Result<Self, String> {
         let root = dirs::home_dir()
@@ -132,11 +373,15 @@ impl MonitorStore {
         let mut db = Connection::open(root.join("history.db")).map_err(|e| e.to_string())?;
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS connection_history (id INTEGER PRIMARY KEY AUTOINCREMENT, process TEXT NOT NULL, remote_ip TEXT NOT NULL, hostname TEXT NOT NULL, remote_port INTEGER NOT NULL, signal_level TEXT NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 1, UNIQUE(process, remote_ip, remote_port)); CREATE INDEX IF NOT EXISTS idx_history_last_seen ON connection_history(last_seen DESC);").map_err(|e| e.to_string())?;
         migrate_connection_history(&mut db).map_err(|e| e.to_string())?;
-        let trusted = read_trusted(&root.join("whitelist.json"));
+        let whitelist_path = root.join("whitelist.json");
+        let trusted = read_trusted(&whitelist_path);
+        let whitelist_stamp = file_stamp(&whitelist_path);
         let (scan_tx, scan_rx) = mpsc::channel();
         let mut store = Self {
             db,
             trusted,
+            whitelist_stamp,
+            baseline_first_seen: HashMap::new(),
             connections: Vec::new(),
             last_diff: SnapshotDiff::default(),
             history: Vec::new(),
@@ -150,12 +395,40 @@ impl MonitorStore {
             scan_rx,
             scan_inflight: false,
             config_dir: root,
+            dns: ReverseDnsResolver::new(),
         };
+        store.load_baseline()?;
         store.load_history()?;
         Ok(store)
     }
 
+    fn sync_trusted_from_disk(&mut self) {
+        let path = self.config_dir.join("whitelist.json");
+        let stamp = file_stamp(&path);
+        if stamp != self.whitelist_stamp {
+            self.trusted = read_trusted(&path);
+            self.whitelist_stamp = stamp;
+            self.reclassify_current();
+        }
+    }
+
+    fn reclassify_current(&mut self) {
+        let trusted_set = &self.trusted;
+        for row in &mut self.connections {
+            let trusted = trust_lookup_candidates(&row.process)
+                .iter()
+                .any(|c| trusted_set.contains(c));
+            let (signal, signal_reason) = classify_signal(&row.status, row.remote_port, trusted);
+            row.trusted = trusted;
+            row.signal = signal;
+            row.signal_reason = signal_reason;
+            row.policy = if trusted { "TRUST" } else { "REVIEW" };
+        }
+    }
+
     pub fn tick(&mut self) {
+        self.sync_trusted_from_disk();
+
         match self.scan_rx.try_recv() {
             Ok((sockets, scan_ms)) => {
                 self.scan_inflight = false;
@@ -201,7 +474,7 @@ impl MonitorStore {
 
     fn apply_scan(&mut self, sockets: Vec<_native_rust::RawSocketRecord>, scan_ms: f32) {
         let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        let previous: std::collections::HashMap<_, _> = self
+        let previous: HashMap<_, _> = self
             .connections
             .iter()
             .map(|row| (row.stable_key(), row.clone()))
@@ -218,18 +491,8 @@ impl MonitorStore {
                 continue;
             }
             let trusted = self.is_trusted(&socket.process);
-            let (signal, signal_reason) = if socket.status != "ESTABLISHED" {
-                ("STANDBY", "Connection is not established")
-            } else if !trusted {
-                ("UNKNOWN", "Process is not in the local trust ledger")
-            } else if !matches!(socket.remote_port, 80 | 443 | 53) {
-                (
-                    "PORT-DRIFT",
-                    "Trusted process uses a non-standard remote port",
-                )
-            } else {
-                ("LOCKED", "Trusted process uses a standard remote port")
-            };
+            let (signal, signal_reason) =
+                classify_signal(socket.status, socket.remote_port, trusted);
             let key = (
                 socket.pid,
                 socket.process.clone(),
@@ -245,6 +508,8 @@ impl MonitorStore {
             entry.0 += 1;
             entry.1 = entry.1.min(socket.local_port);
         }
+
+        let mut seen_this_scan: HashSet<(String, String, u16)> = HashSet::new();
         self.connections = grouped
             .into_iter()
             .map(
@@ -262,21 +527,17 @@ impl MonitorStore {
                     ),
                     (count, local_port),
                 )| {
-                    let is_new = !self.history.iter().any(|history| {
-                        history.process.eq_ignore_ascii_case(&process)
-                            && history.remote_ip == remote_ip
-                            && history.remote_port == remote_port
-                    });
+                    let pair = (process.to_lowercase(), remote_ip.clone(), remote_port);
+                    let is_new = !self.baseline_first_seen.contains_key(&pair)
+                        && !seen_this_scan.contains(&pair);
+                    seen_this_scan.insert(pair.clone());
                     let first_seen = self
-                        .history
-                        .iter()
-                        .find(|history| {
-                            history.process.eq_ignore_ascii_case(&process)
-                                && history.remote_ip == remote_ip
-                                && history.remote_port == remote_port
-                        })
-                        .map(|history| history.first_seen.clone())
+                        .baseline_first_seen
+                        .get(&pair)
+                        .cloned()
                         .unwrap_or_else(|| now.clone());
+                    let hostname = self.dns.resolve_or_enqueue(&remote_ip);
+                    let provider = detect_provider(&hostname);
                     ConnectionRow {
                         protocol: "TCP",
                         pid,
@@ -284,6 +545,8 @@ impl MonitorStore {
                         exe_path,
                         local_port,
                         remote_ip,
+                        hostname,
+                        provider,
                         remote_port,
                         status,
                         signal,
@@ -305,7 +568,7 @@ impl MonitorStore {
                 .then_with(|| left.remote_ip.cmp(&right.remote_ip))
                 .then_with(|| left.remote_port.cmp(&right.remote_port))
         });
-        let current: std::collections::HashMap<_, _> = self
+        let current: HashMap<_, _> = self
             .connections
             .iter()
             .map(|row| (row.stable_key(), row))
@@ -332,6 +595,7 @@ impl MonitorStore {
                                 || old.trusted != row.trusted
                                 || old.count != row.count
                                 || old.exe_path != row.exe_path
+                                || old.hostname != row.hostname
                         })
                         .map(|_| key.clone())
                 })
@@ -344,32 +608,81 @@ impl MonitorStore {
         if let Err(error) = self.record_history(&now) {
             self.error = Some(error);
         } else {
+            for pair in seen_this_scan {
+                self.baseline_first_seen
+                    .entry(pair)
+                    .or_insert_with(|| now.clone());
+            }
             self.error = None;
         }
         self.scan_ms = scan_ms;
     }
 
+    fn load_baseline(&mut self) -> Result<(), String> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT process, remote_ip, remote_port, first_seen FROM connection_history")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let proc_name: String = r.get(0)?;
+                let ip: String = r.get(1)?;
+                let port: u16 = r.get(2)?;
+                let first: String = r.get(3)?;
+                Ok(((proc_name.to_lowercase(), ip, port), first))
+            })
+            .map_err(|e| e.to_string())?;
+        self.baseline_first_seen = rows.filter_map(Result::ok).collect();
+        Ok(())
+    }
+
     fn record_history(&mut self, now: &str) -> Result<(), String> {
         let tx = self.db.transaction().map_err(|e| e.to_string())?;
         for row in &self.connections {
-            tx.execute("INSERT INTO connection_history(process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count) VALUES (?1,?2,?2,?3,?4,?5,?5,?6) ON CONFLICT(process,remote_ip,remote_port) DO UPDATE SET signal_level=excluded.signal_level,last_seen=excluded.last_seen,hit_count=connection_history.hit_count+excluded.hit_count", params![row.process.to_lowercase(),row.remote_ip,row.remote_port,row.signal,now,row.count as i64]).map_err(|e|e.to_string())?;
+            tx.execute(
+                "INSERT INTO connection_history(process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count)
+                 VALUES (?1,?2,?3,?4,?5,?6,?6,?7)
+                 ON CONFLICT(process,remote_ip,remote_port) DO UPDATE SET
+                   hostname = CASE WHEN excluded.hostname != excluded.remote_ip THEN excluded.hostname ELSE connection_history.hostname END,
+                   signal_level = excluded.signal_level,
+                   last_seen = excluded.last_seen,
+                   hit_count = connection_history.hit_count + excluded.hit_count",
+                params![
+                    row.process.to_lowercase(),
+                    row.remote_ip,
+                    row.hostname,
+                    row.remote_port,
+                    row.signal,
+                    now,
+                    row.count as i64
+                ],
+            )
+            .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
         self.load_history()
     }
 
     fn load_history(&mut self) -> Result<(), String> {
-        let mut statement = self.db.prepare("SELECT process,remote_ip,remote_port,signal_level,first_seen,last_seen,hit_count FROM connection_history ORDER BY last_seen DESC LIMIT 500").map_err(|e|e.to_string())?;
+        let mut statement = self
+            .db
+            .prepare("SELECT process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count FROM connection_history ORDER BY last_seen DESC LIMIT 500")
+            .map_err(|e| e.to_string())?;
         let rows = statement
             .query_map([], |r| {
+                let remote_ip: String = r.get(1)?;
+                let hostname: String = r.get::<_, String>(2).unwrap_or_else(|_| remote_ip.clone());
+                let provider = detect_provider(&hostname);
                 Ok(HistoryRow {
                     process: r.get(0)?,
-                    remote_ip: r.get(1)?,
-                    remote_port: r.get(2)?,
-                    signal: r.get(3)?,
-                    first_seen: r.get(4)?,
-                    last_seen: r.get(5)?,
-                    hits: r.get(6)?,
+                    remote_ip,
+                    hostname,
+                    provider,
+                    remote_port: r.get(3)?,
+                    signal: r.get(4)?,
+                    first_seen: r.get(5)?,
+                    last_seen: r.get(6)?,
+                    hits: r.get(7)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -378,6 +691,7 @@ impl MonitorStore {
     }
 
     pub fn toggle_trust(&mut self, process: &str) -> Result<bool, String> {
+        self.sync_trusted_from_disk();
         let candidates = trust_lookup_candidates(process);
         let mut removed = false;
         for candidate in &candidates {
@@ -393,8 +707,14 @@ impl MonitorStore {
         };
         let mut names: Vec<_> = self.trusted.iter().cloned().collect();
         names.sort();
-        fs::write(self.config_dir.join("whitelist.json"), serde_json::to_string_pretty(&names).map_err(|e| e.to_string())? + "\n")
-            .map_err(|error| format!("Cannot save trust ledger: {error}"))?;
+        let path = self.config_dir.join("whitelist.json");
+        fs::write(
+            &path,
+            serde_json::to_string_pretty(&names).map_err(|e| e.to_string())? + "\n",
+        )
+        .map_err(|error| format!("Cannot save trust ledger: {error}"))?;
+        self.whitelist_stamp = file_stamp(&path);
+        self.reclassify_current();
         Ok(trusted)
     }
 
@@ -415,8 +735,24 @@ impl MonitorStore {
     pub fn trusted(&self) -> &HashSet<String> {
         &self.trusted
     }
+
     pub fn history(&self) -> &[HistoryRow] {
         &self.history
+    }
+}
+
+fn classify_signal(status: &str, remote_port: u16, trusted: bool) -> (&'static str, &'static str) {
+    if status != "ESTABLISHED" {
+        ("STANDBY", "Connection is not established")
+    } else if !trusted {
+        ("UNKNOWN", "Process is not in the local trust ledger")
+    } else if !matches!(remote_port, 80 | 443 | 53) {
+        (
+            "PORT-DRIFT",
+            "Trusted process uses a non-standard remote port",
+        )
+    } else {
+        ("LOCKED", "Trusted process uses a standard remote port")
     }
 }
 
@@ -439,6 +775,9 @@ fn is_non_public(ip: IpAddr) -> bool {
                 || (ip.octets()[0] == 203 && ip.octets()[1] == 0 && ip.octets()[2] == 113)
         }
         IpAddr::V6(ip) => {
+            if let Some(v4) = ip.to_ipv4_mapped() {
+                return is_non_public(IpAddr::V4(v4));
+            }
             let segments = ip.segments();
             ip.is_loopback()
                 || ip.is_unspecified()
@@ -561,6 +900,15 @@ fn read_trusted(path: &PathBuf) -> HashSet<String> {
     let names = fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
-        .unwrap_or_else(|| default_trusted().iter().map(|name| (*name).to_owned()).collect());
-    names.into_iter().map(|line| line.trim().to_lowercase()).filter(|line| !line.is_empty()).collect()
+        .unwrap_or_else(|| {
+            default_trusted()
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect()
+        });
+    names
+        .into_iter()
+        .map(|line| line.trim().to_lowercase())
+        .filter(|line| !line.is_empty())
+        .collect()
 }

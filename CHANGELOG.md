@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.1
+
+- Unified Linux process name resolution across Rust and Python scanners: `native/rust/src/linux.rs` now reads full executable names from `/proc/<pid>/exe` (stripping ` (deleted)` and falling back to `/proc/<pid>/comm`), eliminating 15-character kernel truncation (e.g., `WebKitNetworkPr` → `WebKitNetworkProcess`).
+- Unwrapped IPv4-mapped IPv6 addresses (`::ffff:x.x.x.x` → `x.x.x.x`) across Windows and macOS native Rust scanners for cross-platform consistency.
+- Ported Desktop's `trust_lookup_candidates` aliases (`steamwebhelper` → `steam`, `Google Chrome Helper` → `chrome`, etc.) and identical `(process, remote_ip, remote_port)` row sorting to `NetworkMonitor` so CLI (Rust & Python) and Desktop report 100% identical rows and trust signals.
+
+## Desktop 1.0.2
+
+- Added background reverse-DNS PTR resolution (`dns-lookup`) and 16-provider detection (`Google`, `Steam`, `GitHub`, `Cloudflare`, `Discord`, `Microsoft`, `Amazon AWS`, `Telegram`, etc.) to Beacon Desktop — displayed in Connections, History, Search, and Inspector (localized `Provider` label across all 14 languages) for 1-to-1 data parity with Beacon CLI.
+- Unified Linux process name resolution (`WebKitNetworkProcess` instead of 15-char truncated `WebKitNetworkPr`), live `whitelist.json` reload on disk changes, full SQLite baseline `first_seen` / `is_new` tracking, and shared `hostname` persistence in `history.db`.
+- Added layout-independent window quit shortcuts (`Ctrl+Q`, `Super+Q` / `Cmd+Q`, `Alt+F4`) plus layout-independent `Ctrl/Cmd+K` and `Ctrl+Cmd+F` using physical `KeyboardEvent.code`.
+
 ## 2.4.0
 
 - Fixed a critical Linux Rust scanner bug in `native/rust/src/linux.rs` where kernel `TCP_*` socket states were mapped using Windows `MIB_TCP_STATE` constants (causing active `ESTABLISHED` Linux connections to appear as `CLOSED` / `STANDBY`), and added IPv4-mapped IPv6 (`::ffff:x.x.x.x`) normalization across both Rust and Python scanners.

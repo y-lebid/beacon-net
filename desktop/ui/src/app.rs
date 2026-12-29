@@ -388,13 +388,24 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    // Global keyboard shortcuts (Ctrl/Cmd+K, F11/Ctrl+Cmd+F, Escape)
+    // Global keyboard shortcuts (Ctrl/Cmd/Super+Q, Alt+F4, Ctrl/Cmd+K, F11/Ctrl+Cmd+F, Escape)
     let key_closure = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::KeyboardEvent)>>);
     Effect::new(move |_| {
         if let Some(win) = web_sys::window() {
             let cb = Closure::new(move |ev: web_sys::KeyboardEvent| {
                 let key_lower = ev.key().to_ascii_lowercase();
-                if (ev.ctrl_key() || ev.meta_key()) && key_lower == "k" {
+                let code = ev.code();
+                let is_mod = ev.ctrl_key() || ev.meta_key();
+                if (is_mod && !ev.alt_key() && (key_lower == "q" || code == "KeyQ"))
+                    || (!is_macos.get_untracked() && ev.alt_key() && ev.key() == "F4")
+                {
+                    ev.prevent_default();
+                    spawn_local(async move {
+                        let _ = tauri::window_close().await;
+                    });
+                    return;
+                }
+                if is_mod && !ev.alt_key() && (key_lower == "k" || code == "KeyK") {
                     ev.prevent_default();
                     if let Some(input) = search_ref.get_untracked() {
                         let _ = input.focus();
@@ -402,7 +413,7 @@ pub fn App() -> impl IntoView {
                     return;
                 }
                 let fs_pressed = if is_macos.get_untracked() {
-                    ev.ctrl_key() && ev.meta_key() && key_lower == "f"
+                    ev.ctrl_key() && ev.meta_key() && (key_lower == "f" || code == "KeyF")
                 } else {
                     ev.key() == "F11"
                 };
@@ -479,6 +490,12 @@ pub fn App() -> impl IntoView {
                     || row.exe_path.to_ascii_lowercase().contains(&q)
                     || row.pid.to_string().contains(&q)
                     || row.remote_ip.to_ascii_lowercase().contains(&q)
+                    || row.hostname.to_ascii_lowercase().contains(&q)
+                    || row
+                        .provider
+                        .as_deref()
+                        .map(|p| p.to_ascii_lowercase().contains(&q))
+                        .unwrap_or(false)
                     || row.remote_port.to_string().contains(&q)
                     || row.local_port.to_string().contains(&q)
                     || row.status.to_ascii_lowercase().contains(&q)
@@ -1104,7 +1121,17 @@ pub fn App() -> impl IntoView {
 
                                     <div class="detail-list">
                                         <DetailRow label=move || t.get().connection_state value=row.status.clone() />
-                                        <DetailRow label=move || t.get().remote_endpoint value=format!("{}:{}", row.remote_ip, row.remote_port) />
+                                        <DetailRow
+                                            label=move || t.get().remote_endpoint
+                                            value=if !row.hostname.is_empty() && row.hostname != row.remote_ip {
+                                                format!("{} ({}:{})", row.hostname, row.remote_ip, row.remote_port)
+                                            } else {
+                                                format!("{}:{}", row.remote_ip, row.remote_port)
+                                            }
+                                        />
+                                        {row.provider.clone().map(|prov| view! {
+                                            <DetailRow label=move || t.get().provider value=prov />
+                                        })}
                                         <DetailRow label=move || t.get().local_port value=row.local_port.to_string() />
                                         <DetailRow label=move || t.get().socket_count value=format!("×{}", row.count) />
                                         <DetailRow label=move || t.get().first_seen value=row.first_seen.clone() />
@@ -1463,13 +1490,29 @@ fn ConnectionSection(
                     <tbody class="table-body-animated">
                         <For
                             each=move || rows.get()
-                            key=|row| format!("{}:{}:{}:{}:{}", row.key(), row.count, row.status, row.signal, row.trusted)
+                            key=|row| format!(
+                                "{}:{}:{}:{}:{}:{}:{}",
+                                row.key(),
+                                row.count,
+                                row.status,
+                                row.signal,
+                                row.trusted,
+                                row.hostname,
+                                row.provider.as_deref().unwrap_or("")
+                            )
                             children=move |row| {
                                 let row_key = row.key();
                                 let row_key_cls = row_key.clone();
                                 let row_key_click = row_key.clone();
                                 let proc_trust = row.process.clone();
                                 let is_new = row.is_new;
+                                let display_host = row.display_host().to_owned();
+                                let endpoint_title = if !row.hostname.is_empty() && row.hostname != row.remote_ip {
+                                    format!("{} ({}:{})", row.hostname, row.remote_ip, row.remote_port)
+                                } else {
+                                    format!("{}:{}", row.remote_ip, row.remote_port)
+                                };
+                                let provider = row.provider.clone();
                                 view! {
                                     <tr
                                         class=move || format!(
@@ -1486,9 +1529,14 @@ fn ConnectionSection(
                                             </div>
                                         </td>
                                         <td class="mono muted-cell">{row.pid}</td>
-                                        <td class="endpoint-cell">
-                                            {row.remote_ip.clone()}
-                                            <span>{format!(":{}", row.remote_port)}</span>
+                                        <td class="endpoint-cell" title=endpoint_title>
+                                            <div class="endpoint-wrap">
+                                                <span class="endpoint-host">
+                                                    {display_host}
+                                                    <span class="endpoint-port">{format!(":{}", row.remote_port)}</span>
+                                                </span>
+                                                {provider.map(|p| view! { <span class="provider-pill">{p}</span> })}
+                                            </div>
                                         </td>
                                         <td class="mono">{format!("×{}", row.count)}</td>
                                         <td><span class="state-label">{row.status.clone()}</span></td>
@@ -1553,12 +1601,27 @@ fn HistoryPage(rows: ReadSignal<Vec<HistoryRow>>, #[prop(into)] t: Signal<T>) ->
                     <tbody>
                         <For
                             each=enumerated_rows
-                            key=|(i, r)| format!("{i}-{}-{}-{}", r.process, r.remote_ip, r.remote_port)
+                            key=|(i, r)| format!("{i}-{}-{}-{}-{}", r.process, r.remote_ip, r.remote_port, r.hostname)
                             children=move |(_, row)| {
+                                let display_host = row.display_host().to_owned();
+                                let endpoint_title = if !row.hostname.is_empty() && row.hostname != row.remote_ip {
+                                    format!("{} ({}:{})", row.hostname, row.remote_ip, row.remote_port)
+                                } else {
+                                    format!("{}:{}", row.remote_ip, row.remote_port)
+                                };
+                                let provider = row.provider.clone();
                                 view! {
                                     <tr>
                                         <td>{row.process}</td>
-                                        <td class="endpoint-cell">{format!("{}:{}", row.remote_ip, row.remote_port)}</td>
+                                        <td class="endpoint-cell" title=endpoint_title>
+                                            <div class="endpoint-wrap">
+                                                <span class="endpoint-host">
+                                                    {display_host}
+                                                    <span class="endpoint-port">{format!(":{}", row.remote_port)}</span>
+                                                </span>
+                                                {provider.map(|p| view! { <span class="provider-pill">{p}</span> })}
+                                            </div>
+                                        </td>
                                         <td><SignalBadge signal=row.signal compact=true /></td>
                                         <td class="mono">{row.hits}</td>
                                         <td class="muted-cell">{row.first_seen}</td>

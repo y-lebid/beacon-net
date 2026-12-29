@@ -440,14 +440,28 @@ fn load_proc_info(pid: u32) -> (Arc<str>, Arc<str>) {
     let comm_path = format!("/proc/{pid}/comm");
     let exe_path = format!("/proc/{pid}/exe");
 
-    let name: Arc<str> = fs::read_to_string(comm_path)
-        .map(|s| Arc::from(s.trim()))
-        .unwrap_or_else(|_| Arc::from(format!("PID {pid}")));
+    let exe_raw = fs::read_link(exe_path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let exe_clean = exe_raw.strip_suffix(" (deleted)").unwrap_or(&exe_raw);
 
-    let exe: Arc<str> = fs::read_link(exe_path)
-        .map(|p| Arc::from(p.to_string_lossy().as_ref()))
-        .unwrap_or_else(|_| Arc::from(""));
+    let exe_name = std::path::Path::new(exe_clean)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
+    let name: Arc<str> = if let Some(bin_name) = exe_name {
+        Arc::from(bin_name)
+    } else {
+        fs::read_to_string(comm_path)
+            .ok()
+            .map(|s| Arc::from(s.trim()))
+            .filter(|s: &Arc<str>| !s.is_empty())
+            .unwrap_or_else(|| Arc::from(format!("PID {pid}")))
+    };
+
+    let exe: Arc<str> = Arc::from(exe_clean);
     (name, exe)
 }
 

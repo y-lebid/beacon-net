@@ -41,6 +41,8 @@ class PythonEngine:
             try:
                 candidate = proc.exe()
                 exe_path = candidate if isinstance(candidate, str) else ""
+                if exe_path.endswith(" (deleted)"):
+                    exe_path = exe_path[: -len(" (deleted)")]
             except psutil.Error:
                 exe_path = ""
             if exe_path:

@@ -158,7 +158,12 @@ fn collect_ipv6(out: &mut Vec<RawSocketRecord>, proc_cache: &mut HashMap<u32, (S
                 continue;
             }
             let ip = Ipv6Addr::from(row.ucRemoteAddr);
-            if ip.is_unspecified() {
+            let (remote_ip, is_unspec) = if let Some(v4) = ip.to_ipv4_mapped() {
+                (v4.to_string(), v4.is_unspecified())
+            } else {
+                (ip.to_string(), ip.is_unspecified())
+            };
+            if is_unspec {
                 continue;
             }
             let local_port = u16::from_be(row.dwLocalPort as u16);
@@ -169,7 +174,7 @@ fn collect_ipv6(out: &mut Vec<RawSocketRecord>, proc_cache: &mut HashMap<u32, (S
                 process,
                 exe_path,
                 local_port,
-                remote_ip: ip.to_string(),
+                remote_ip,
                 remote_port,
                 status: tcp_state_name(row.dwState),
             });
