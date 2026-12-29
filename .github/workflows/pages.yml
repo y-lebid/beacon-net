@@ -1,0 +1,48 @@
+name: Deploy Beacon Website (GitHub Pages)
+
+on:
+  push:
+    branches: ["master"]
+    paths:
+      - "site/**"
+      - "desktop/public/**"
+      - "assets/engine-switch-python-rust.gif"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle brand artwork into site/assets
+        run: |
+          mkdir -p site/assets
+          cp desktop/public/background.png \
+             desktop/public/background-winter.png \
+             desktop/public/beacon-banner.png \
+             desktop/public/beacon-icon.png \
+             desktop/public/beacon-taskbar-icon.png \
+             assets/engine-switch-python-rust.gif \
+             site/assets/
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "site"
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

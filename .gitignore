@@ -44,6 +44,7 @@ desktop/dist/
 desktop/src-tauri/gen/
 desktop/src-tauri/target/release/bundle/
 desktop/release_assets/
+site/assets/
 native/cpp/build/
 CMakeFiles/
 CMakeCache.txt
