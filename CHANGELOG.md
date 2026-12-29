@@ -1,5 +1,9 @@
 # Changelog
 
+## Desktop 1.0.3
+
+- Upgraded Winter Mode snowfall (`desktop/ui/src/snow.rs`) to a realistic 4-layer physics engine: pre-rendered radial bokeh sprites (far mist, soft mid-air flakes, foreground optical bokeh) and rotating 6-point ice crystal dendrites, organic multi-octave wind gusts, subtle cursor air-wake interaction, HiDPI (`devicePixelRatio`) scaling, and refresh-rate-independent (`dt`) animation across 60Hz–240Hz displays.
+
 ## 2.4.1
 
 - Unified Linux process name resolution across Rust and Python scanners: `native/rust/src/linux.rs` now reads full executable names from `/proc/<pid>/exe` (stripping ` (deleted)` and falling back to `/proc/<pid>/comm`), eliminating 15-character kernel truncation (e.g., `WebKitNetworkPr` → `WebKitNetworkProcess`).

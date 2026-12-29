@@ -2,7 +2,7 @@
 
 [package]
 name = "beacon-ui"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -17,6 +17,7 @@ js-sys = "0.3"
 gloo-timers = { version = "0.3", features = ["futures"] }
 console_error_panic_hook = "0.1"
 web-sys = { version = "0.3", features = [
+  "CanvasGradient",
   "CanvasRenderingContext2d",
   "Clipboard",
   "Document",

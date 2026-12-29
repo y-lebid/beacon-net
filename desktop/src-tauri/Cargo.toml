@@ -1,6 +1,6 @@
 [package]
 name = "beacon-desktop"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 description = "Native Beacon network monitor"
 license = "MIT"
