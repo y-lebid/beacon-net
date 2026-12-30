@@ -42,11 +42,11 @@ beacon --json
 beacon --history --json
 ```
 
-## Engine switch
+## Terminal interface
 
-Press `E` in the live terminal view to switch between Python and Rust during a session. Beacon scans immediately with the selected engine. Rust must be available as a native extension.
+Beacon CLI runs a Flagship Studio Dark terminal UI with live trace sparkline, signal filters, reverse DNS, and instant trust rules. Press `E` in the live terminal view to switch to the native **Rust** engine (or back to **Python**) on the fly — Beacon rescans immediately with the selected engine.
 
-![Beacon terminal switching between Python and Rust engines; IP addresses are hidden](https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/engine-switch-python-rust.gif)
+![Beacon Terminal — Live Radar TUI (press E to switch to the Rust engine)](https://raw.githubusercontent.com/y-lebid/beacon-net/master/assets/terminal.png)
 
 ## Local data
 

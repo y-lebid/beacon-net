@@ -14,7 +14,7 @@
 <p align="center">
   <a href="#download"><b>Download</b></a>
   &nbsp;·&nbsp;
-  <a href="#engine-switch">Engine switch</a>
+  <a href="#terminal-application">Terminal app</a>
   &nbsp;·&nbsp;
   <a href="#desktop-application">Desktop app</a>
   &nbsp;·&nbsp;
@@ -62,17 +62,17 @@ beacon --json
 beacon --history --json
 ```
 
-## Engine switch
+## Terminal application
 
-Press `E` in the live terminal view to switch between Python and Rust during a session. Beacon scans immediately with the selected engine. Rust must be available as a native extension.
+Beacon CLI (`v2.4.1`) runs a fast Flagship Studio Dark terminal UI with live trace sparkline, signal filtering, search, reverse DNS, and instant trust rules. Press `E` in the live terminal view to switch to the native **Rust** scanning engine (or back to **Python**) on the fly — Beacon rescans immediately with the selected engine.
 
-![Beacon terminal switching between Python and Rust engines; IP addresses are hidden](assets/engine-switch-python-rust.gif)
+![Beacon Terminal — Live Radar TUI (press E to switch to the Rust engine)](assets/terminal.png)
 
 ## Desktop application
 
-Beacon Desktop (`v1.0.0`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
+Beacon Desktop (`v1.0.3`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
 
-<img width="1400" height="937" alt="Beacon Desktop v1.0.0 — Live Radar and Inspector" src="https://github.com/user-attachments/assets/eee25582-4c69-440f-9c25-1ca08a27c360" />
+![Beacon Desktop — Live Radar and Inspector](assets/desktop.png)
 
 Download prebuilt packages from [GitHub Releases](https://github.com/y-lebid/beacon-net/releases/latest):
 

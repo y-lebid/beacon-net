@@ -6,7 +6,8 @@ on:
     paths:
       - "site/**"
       - "desktop/public/**"
-      - "assets/engine-switch-python-rust.gif"
+      - "assets/desktop.png"
+      - "assets/terminal.png"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -35,7 +36,8 @@ jobs:
              desktop/public/beacon-banner.png \
              desktop/public/beacon-icon.png \
              desktop/public/beacon-taskbar-icon.png \
-             assets/engine-switch-python-rust.gif \
+             assets/desktop.png \
+             assets/terminal.png \
              site/assets/
       - name: Setup Pages
         uses: actions/configure-pages@v5
