@@ -1,6 +1,6 @@
 (() => {
   const REPO = "y-lebid/beacon-net";
-  const FALLBACK_DESKTOP = "1.0.3";
+  const FALLBACK_DESKTOP = "1.0.4";
   const FALLBACK_CLI = "2.4.1";
 
   const I18N = {

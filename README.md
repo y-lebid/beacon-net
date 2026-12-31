@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/y-lebid/beacon-net/releases/latest"><img src="https://img.shields.io/badge/Desktop-v1.0.3-4B89FF?style=flat-square&logo=rust&logoColor=white" alt="Desktop v1.0.3"></a>
+  <a href="https://github.com/y-lebid/beacon-net/releases/latest"><img src="https://img.shields.io/badge/Desktop-v1.0.4-4B89FF?style=flat-square&logo=rust&logoColor=white" alt="Desktop v1.0.4"></a>
   <a href="https://pypi.org/project/beacon-net/"><img src="https://img.shields.io/pypi/v/beacon-net?style=flat-square&label=CLI&color=3B82F6" alt="PyPI CLI"></a>
   <img src="https://img.shields.io/badge/UI-100%25%20Rust%20%28Leptos%20%2B%20Tauri%202%29-EA580C?style=flat-square" alt="100% Rust">
   <img src="https://img.shields.io/badge/Languages-14%20%28incl.%20CJK%20%26%20RTL%29-10B981?style=flat-square" alt="14 Languages">
@@ -70,7 +70,7 @@ Beacon CLI (`v2.4.1`) runs a fast Flagship Studio Dark terminal UI with live tra
 
 ## Desktop application
 
-Beacon Desktop (`v1.0.3`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
+Beacon Desktop (`v1.0.4`) is a **100% pure Rust** native application built with **Tauri 2** and **Leptos** (Rust → WebAssembly via Trunk) — with zero TypeScript, React, or Node.js dependencies. Socket scanning, classification, trust storage, window controls, auto-updates, and SQLite history run in native Rust. Includes **14 interface languages** (English, Ukrainian, Polish, German, Spanish, French, Italian, Portuguese, Turkish, Simplified Chinese, Japanese, Korean, Arabic with RTL support, and Hindi), Flagship Studio Dark design, and Arctic Winter Mode. The terminal package remains a separate Python application.
 
 ![Beacon Desktop — Live Radar and Inspector](assets/desktop.png)
 

@@ -2,7 +2,7 @@
 
 [package]
 name = "beacon-ui"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 license = "MIT"
 publish = false
