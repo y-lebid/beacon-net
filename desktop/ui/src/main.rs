@@ -1,4 +1,5 @@
 mod app;
+mod celebration;
 mod charts;
 mod i18n;
 mod icons;

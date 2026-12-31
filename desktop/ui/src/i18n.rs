@@ -354,6 +354,25 @@ impl T {
         }
     }
 
+    pub fn happy_new_year(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Happy New Year",
+            Language::Uk => "З Новим роком",
+            Language::Pl => "Szczęśliwego Nowego Roku",
+            Language::De => "Frohes neues Jahr",
+            Language::Es => "Feliz Año Nuevo",
+            Language::Fr => "Bonne année",
+            Language::It => "Buon Anno",
+            Language::Pt => "Feliz Ano Novo",
+            Language::Tr => "Mutlu Yıllar",
+            Language::Zh => "新年快乐",
+            Language::Ja => "あけましておめでとう",
+            Language::Ko => "새해 복 많이 받으세요",
+            Language::Ar => "سنة جديدة سعيدة",
+            Language::Hi => "नव वर्ष की शुभकामनाएँ",
+        }
+    }
+
     pub fn enter_fullscreen(&self, shortcut: &str) -> String {
         match self.lang {
             Language::En => format!("Fullscreen ({shortcut})"),

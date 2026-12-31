@@ -1,3 +1,6 @@
+use crate::celebration::{
+    NY_SEEN_STORAGE_KEY, NewYearCelebration, current_local_year, is_new_years_day,
+};
 use crate::charts::{ActivityChart, AnimatedNumber, EngineSparkline, MetricSparkline};
 use crate::i18n::{
     APP_VERSION, Filter, LANGUAGE_OPTIONS, Language, T, translate_signal_reason, translations,
@@ -147,6 +150,37 @@ pub fn App() -> impl IntoView {
     let (update_progress, set_update_progress) = signal(Option::<u8>::None);
     let (update_error, set_update_error) = signal(Option::<String>::None);
     let (splash_phase, set_splash_phase) = signal(SplashPhase::Visible);
+    let (ny_celebration, set_ny_celebration) = signal(Option::<(u64, u32)>::None);
+    let ny_run_seq = StoredValue::new_local(0u64);
+    let mascot_tap_state = StoredValue::new_local((0u8, 0.0f64));
+
+    let trigger_ny_celebration = Callback::new(move |_: ()| {
+        let year = current_local_year();
+        let next_id = ny_run_seq.with_value(|v| *v + 1);
+        ny_run_seq.set_value(next_id);
+        set_ny_celebration.set(Some((next_id, year)));
+    });
+
+    let on_mascot_click = move |ev: web_sys::MouseEvent| {
+        ev.stop_propagation();
+        let now = web_sys::window()
+            .and_then(|w| w.performance())
+            .map(|p| p.now())
+            .unwrap_or(0.0);
+        let fired = mascot_tap_state.with_value(|&(count, last_ms)| {
+            if now - last_ms <= 2200.0 {
+                count + 1
+            } else {
+                1
+            }
+        });
+        if fired >= 5 {
+            mascot_tap_state.set_value((0, 0.0));
+            trigger_ny_celebration.run(());
+        } else {
+            mascot_tap_state.set_value((fired, now));
+        }
+    };
 
     let search_ref = NodeRef::<html::Input>::new();
 
@@ -177,13 +211,23 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    // Splash sequence (1050ms leaving -> 1500ms done)
+    // Splash sequence (1050ms leaving -> 1500ms done) + automatic Jan 1 celebration
     Effect::new(move |_| {
         spawn_local(async move {
             TimeoutFuture::new(1050).await;
             set_splash_phase.set(SplashPhase::Leaving);
             TimeoutFuture::new(450).await;
             set_splash_phase.set(SplashPhase::Done);
+
+            if is_new_years_day() {
+                let year = current_local_year();
+                let year_str = year.to_string();
+                if tauri::storage_get(NY_SEEN_STORAGE_KEY).as_deref() != Some(year_str.as_str()) {
+                    tauri::storage_set(NY_SEEN_STORAGE_KEY, &year_str);
+                    TimeoutFuture::new(220).await;
+                    trigger_ny_celebration.run(());
+                }
+            }
         });
     });
 
@@ -617,6 +661,20 @@ pub fn App() -> impl IntoView {
                 <SnowfallCanvas />
             </Show>
 
+            {move || ny_celebration.get().map(|(run_id, year)| {
+                let greeting = Signal::derive(move || t.get().happy_new_year().to_owned());
+                let on_finish = Callback::new(move |_: ()| {
+                    set_ny_celebration.update(|cur| {
+                        if matches!(cur, Some((id, _)) if *id == run_id) {
+                            *cur = None;
+                        }
+                    });
+                });
+                view! {
+                    <NewYearCelebration year=year greeting=greeting on_finish=on_finish />
+                }
+            })}
+
             <div class="window-backdrop" aria-hidden="true">
                 <img
                     src=move || if winter_mode.get() { "/background-winter.png?v=hd" } else { "/background.png?v=hd" }
@@ -633,7 +691,7 @@ pub fn App() -> impl IntoView {
                         let inside_interactive = ev
                             .target()
                             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                            .and_then(|el| el.closest("button,input").ok().flatten())
+                            .and_then(|el| el.closest("button,input,.brand-mascot-trigger").ok().flatten())
                             .is_some();
                         if !inside_interactive {
                             spawn_local(async {
@@ -645,7 +703,14 @@ pub fn App() -> impl IntoView {
                 on:dblclick=move |_| toggle_maximize.run(())
             >
                 <div class=move || if sidebar_collapsed.get() { "brand-lockup collapsed" } else { "brand-lockup" }>
-                    <BeaconMascot class="brand-logo" live=monitoring_live />
+                    <span
+                        class="brand-mascot-trigger"
+                        on:mousedown=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                        on:dblclick=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                        on:click=on_mascot_click
+                    >
+                        <BeaconMascot class="brand-logo" live=monitoring_live />
+                    </span>
                     <Show when=move || !sidebar_collapsed.get()>
                         <div class="brand-copy"><b>"Beacon"</b></div>
                     </Show>
