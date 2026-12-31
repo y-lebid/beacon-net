@@ -5,9 +5,9 @@ use monitor::{HistoryRow, MonitorSnapshot, MonitorStore};
 use serde::Serialize;
 use std::sync::{
     Mutex, MutexGuard,
-    atomic::{AtomicI16, Ordering},
+    atomic::{AtomicI16, AtomicU8, Ordering},
 };
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 #[derive(Clone, Serialize)]
@@ -21,6 +21,7 @@ struct AppState {
     startup_error: Option<String>,
     pending_update: tauri::async_runtime::Mutex<Option<Update>>,
     update_progress: AtomicI16,
+    last_window_state: AtomicU8,
 }
 
 impl AppState {
@@ -37,11 +38,46 @@ impl AppState {
     }
 }
 
+fn pack_window_state(state: &WindowState) -> u8 {
+    (state.fullscreen as u8) | ((state.maximized as u8) << 1)
+}
+
 fn read_window_state(window: &WebviewWindow) -> Result<WindowState, String> {
-    Ok(WindowState {
+    let ws = WindowState {
         fullscreen: window.is_fullscreen().map_err(|e| e.to_string())?,
         maximized: window.is_maximized().map_err(|e| e.to_string())?,
-    })
+    };
+    window
+        .state::<AppState>()
+        .last_window_state
+        .store(pack_window_state(&ws), Ordering::Relaxed);
+    Ok(ws)
+}
+
+fn push_window_state_if_changed(window: &tauri::Window) {
+    if window.label() != "main" {
+        return;
+    }
+    let Ok(fullscreen) = window.is_fullscreen() else {
+        return;
+    };
+    let Ok(maximized) = window.is_maximized() else {
+        return;
+    };
+    let ws = WindowState {
+        fullscreen,
+        maximized,
+    };
+    let packed = pack_window_state(&ws);
+    let state = window.state::<AppState>();
+    if state.last_window_state.swap(packed, Ordering::Relaxed) != packed
+        && let Some(webview) = window.app_handle().get_webview_window("main")
+    {
+        let js = format!(
+            "window.dispatchEvent(new CustomEvent('beacon-window-state',{{detail:{{fullscreen:{fullscreen},maximized:{maximized}}}}}));"
+        );
+        let _ = webview.eval(&js);
+    }
 }
 
 #[tauri::command]
@@ -262,11 +298,20 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)
+            ) {
+                push_window_state_if_changed(window);
+            }
+        })
         .manage(AppState {
             monitor: Mutex::new(monitor),
             startup_error,
             pending_update: tauri::async_runtime::Mutex::new(None),
             update_progress: AtomicI16::new(-1),
+            last_window_state: AtomicU8::new(u8::MAX),
         })
         .invoke_handler(tauri::generate_handler![
             get_platform,

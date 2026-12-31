@@ -9,7 +9,7 @@ use gloo_timers::future::TimeoutFuture;
 use leptos::{html, prelude::*, task::spawn_local};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use wasm_bindgen::{JsCast, closure::Closure};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
@@ -187,16 +187,26 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    let apply_window_state = Callback::new(move |ws: tauri::WindowState| {
+        set_fullscreen.set(ws.fullscreen);
+        set_maximized.set(ws.maximized);
+        tauri::storage_set(
+            "beacon.fullscreen",
+            if ws.fullscreen { "true" } else { "false" },
+        );
+    });
+
     let set_fullscreen_mode = Callback::new(move |next: bool| {
         spawn_local(async move {
             match tauri::window_set_fullscreen(next).await {
                 Ok(ws) => {
-                    set_fullscreen.set(ws.fullscreen);
-                    set_maximized.set(ws.maximized);
-                    tauri::storage_set(
-                        "beacon.fullscreen",
-                        if ws.fullscreen { "true" } else { "false" },
-                    );
+                    apply_window_state.run(ws);
+                    // On macOS, native fullscreen transitions animate asynchronously
+                    // and finalize `is_fullscreen()` after `windowDidExitFullScreen:`.
+                    TimeoutFuture::new(750).await;
+                    if let Ok(settled) = tauri::get_window_state().await {
+                        apply_window_state.run(settled);
+                    }
                 }
                 Err(err) => set_backend_error.set(err),
             }
@@ -212,32 +222,27 @@ pub fn App() -> impl IntoView {
         spawn_local(async move {
             match tauri::window_toggle_maximize().await {
                 Ok(ws) => {
-                    set_fullscreen.set(ws.fullscreen);
-                    set_maximized.set(ws.maximized);
-                    tauri::storage_set(
-                        "beacon.fullscreen",
-                        if ws.fullscreen { "true" } else { "false" },
-                    );
+                    apply_window_state.run(ws);
+                    TimeoutFuture::new(750).await;
+                    if let Ok(settled) = tauri::get_window_state().await {
+                        apply_window_state.run(settled);
+                    }
                 }
                 Err(err) => set_backend_error.set(err),
             }
         });
     });
 
-    // Restore fullscreen & sync window state on resize
+    // Restore fullscreen & sync window state on resize and native Tauri window events
     let resize_closure = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
+    let window_state_closure = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
     Effect::new(move |_| {
         spawn_local(async move {
             if tauri::storage_get("beacon.fullscreen").as_deref() == Some("true") {
                 let _ = tauri::window_set_fullscreen(true).await;
             }
             if let Ok(ws) = tauri::get_window_state().await {
-                set_fullscreen.set(ws.fullscreen);
-                set_maximized.set(ws.maximized);
-                tauri::storage_set(
-                    "beacon.fullscreen",
-                    if ws.fullscreen { "true" } else { "false" },
-                );
+                apply_window_state.run(ws);
             }
         });
 
@@ -245,17 +250,37 @@ pub fn App() -> impl IntoView {
             let cb = Closure::new(move |_: web_sys::Event| {
                 spawn_local(async move {
                     if let Ok(ws) = tauri::get_window_state().await {
-                        set_fullscreen.set(ws.fullscreen);
-                        set_maximized.set(ws.maximized);
-                        tauri::storage_set(
-                            "beacon.fullscreen",
-                            if ws.fullscreen { "true" } else { "false" },
-                        );
+                        apply_window_state.run(ws);
                     }
                 });
             });
             let _ = win.add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
             resize_closure.update_value(|slot| *slot = Some(cb));
+
+            let native_cb = Closure::new(move |ev: web_sys::Event| {
+                if let Ok(detail) = js_sys::Reflect::get(ev.as_ref(), &JsValue::from_str("detail"))
+                    && !detail.is_undefined()
+                    && !detail.is_null()
+                {
+                    let fs = js_sys::Reflect::get(&detail, &JsValue::from_str("fullscreen"))
+                        .ok()
+                        .and_then(|v| v.as_bool());
+                    let max = js_sys::Reflect::get(&detail, &JsValue::from_str("maximized"))
+                        .ok()
+                        .and_then(|v| v.as_bool());
+                    if let (Some(fullscreen), Some(maximized)) = (fs, max) {
+                        apply_window_state.run(tauri::WindowState {
+                            fullscreen,
+                            maximized,
+                        });
+                    }
+                }
+            });
+            let _ = win.add_event_listener_with_callback(
+                "beacon-window-state",
+                native_cb.as_ref().unchecked_ref(),
+            );
+            window_state_closure.update_value(|slot| *slot = Some(native_cb));
         }
     });
     on_cleanup(move || {
@@ -264,6 +289,16 @@ pub fn App() -> impl IntoView {
                 && let Some(win) = web_sys::window()
             {
                 let _ = win.remove_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
+            }
+        });
+        window_state_closure.update_value(|slot| {
+            if let Some(cb) = slot.take()
+                && let Some(win) = web_sys::window()
+            {
+                let _ = win.remove_event_listener_with_callback(
+                    "beacon-window-state",
+                    cb.as_ref().unchecked_ref(),
+                );
             }
         });
     });
