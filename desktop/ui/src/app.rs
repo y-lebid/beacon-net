@@ -1,8 +1,12 @@
+use crate::celebration::{
+    NY_SEEN_STORAGE_KEY, NewYearCelebration, current_local_year, is_new_years_day,
+};
 use crate::charts::{ActivityChart, AnimatedNumber, EngineSparkline, MetricSparkline};
 use crate::i18n::{
     APP_VERSION, Filter, LANGUAGE_OPTIONS, Language, T, translate_signal_reason, translations,
 };
 use crate::icons::{BeaconMascot, Icon, IconKind, LinuxBtnKind, LinuxWindowIcon};
+use crate::smooth_scroll::use_smooth_scroll;
 use crate::snow::SnowfallCanvas;
 use crate::tauri::{self, Connection, HistoryRow, Snapshot};
 use gloo_timers::future::TimeoutFuture;
@@ -10,6 +14,28 @@ use leptos::{html, prelude::*, task::spawn_local};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+
+#[derive(Clone, Debug)]
+struct TableRow(Connection);
+
+impl PartialEq for TableRow {
+    fn eq(&self, other: &Self) -> bool {
+        let (a, b) = (&self.0, &other.0);
+        a.pid == b.pid
+            && a.process == b.process
+            && a.local_port == b.local_port
+            && a.remote_ip == b.remote_ip
+            && a.hostname == b.hostname
+            && a.provider == b.provider
+            && a.remote_port == b.remote_port
+            && a.status == b.status
+            && a.signal == b.signal
+            && a.policy == b.policy
+            && a.trusted == b.trusted
+            && a.count == b.count
+            && a.is_new == b.is_new
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
@@ -147,8 +173,41 @@ pub fn App() -> impl IntoView {
     let (update_progress, set_update_progress) = signal(Option::<u8>::None);
     let (update_error, set_update_error) = signal(Option::<String>::None);
     let (splash_phase, set_splash_phase) = signal(SplashPhase::Visible);
+    let (ny_celebration, set_ny_celebration) = signal(Option::<(u64, u32)>::None);
+    let ny_run_seq = StoredValue::new_local(0u64);
+    let mascot_tap_state = StoredValue::new_local((0u8, 0.0f64));
+
+    let trigger_ny_celebration = Callback::new(move |_: ()| {
+        let year = current_local_year();
+        let next_id = ny_run_seq.with_value(|v| *v + 1);
+        ny_run_seq.set_value(next_id);
+        set_ny_celebration.set(Some((next_id, year)));
+    });
+
+    let on_mascot_click = move |ev: web_sys::MouseEvent| {
+        ev.stop_propagation();
+        let now = web_sys::window()
+            .and_then(|w| w.performance())
+            .map(|p| p.now())
+            .unwrap_or(0.0);
+        let fired = mascot_tap_state.with_value(|&(count, last_ms)| {
+            if now - last_ms <= 2200.0 {
+                count + 1
+            } else {
+                1
+            }
+        });
+        if fired >= 5 {
+            mascot_tap_state.set_value((0, 0.0));
+            trigger_ny_celebration.run(());
+        } else {
+            mascot_tap_state.set_value((fired, now));
+        }
+    };
 
     let search_ref = NodeRef::<html::Input>::new();
+    let main_pane_ref = NodeRef::<html::Main>::new();
+    use_smooth_scroll(main_pane_ref, is_macos, None);
 
     // Persist winterMode
     Effect::new(move |_| {
@@ -177,13 +236,23 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    // Splash sequence (1050ms leaving -> 1500ms done)
+    // Splash sequence (1050ms leaving -> 1500ms done) + automatic Jan 1 celebration
     Effect::new(move |_| {
         spawn_local(async move {
             TimeoutFuture::new(1050).await;
             set_splash_phase.set(SplashPhase::Leaving);
             TimeoutFuture::new(450).await;
             set_splash_phase.set(SplashPhase::Done);
+
+            if is_new_years_day() {
+                let year = current_local_year();
+                let year_str = year.to_string();
+                if tauri::storage_get(NY_SEEN_STORAGE_KEY).as_deref() != Some(year_str.as_str()) {
+                    tauri::storage_set(NY_SEEN_STORAGE_KEY, &year_str);
+                    TimeoutFuture::new(220).await;
+                    trigger_ny_celebration.run(());
+                }
+            }
         });
     });
 
@@ -537,6 +606,7 @@ pub fn App() -> impl IntoView {
                     || row.signal.to_ascii_lowercase().contains(&q);
                 filter_match && query_match
             })
+            .map(TableRow)
             .collect::<Vec<_>>()
     });
 
@@ -652,6 +722,20 @@ pub fn App() -> impl IntoView {
                 <SnowfallCanvas />
             </Show>
 
+            {move || ny_celebration.get().map(|(run_id, year)| {
+                let greeting = Signal::derive(move || t.get().happy_new_year().to_owned());
+                let on_finish = Callback::new(move |_: ()| {
+                    set_ny_celebration.update(|cur| {
+                        if matches!(cur, Some((id, _)) if *id == run_id) {
+                            *cur = None;
+                        }
+                    });
+                });
+                view! {
+                    <NewYearCelebration year=year greeting=greeting on_finish=on_finish />
+                }
+            })}
+
             <div class="window-backdrop" aria-hidden="true">
                 <img
                     src=move || if winter_mode.get() { "/background-winter.png?v=hd" } else { "/background.png?v=hd" }
@@ -668,7 +752,7 @@ pub fn App() -> impl IntoView {
                         let inside_interactive = ev
                             .target()
                             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                            .and_then(|el| el.closest("button,input").ok().flatten())
+                            .and_then(|el| el.closest("button,input,.brand-mascot-trigger").ok().flatten())
                             .is_some();
                         if !inside_interactive {
                             spawn_local(async {
@@ -680,7 +764,14 @@ pub fn App() -> impl IntoView {
                 on:dblclick=move |_| toggle_maximize.run(())
             >
                 <div class=move || if sidebar_collapsed.get() { "brand-lockup collapsed" } else { "brand-lockup" }>
-                    <BeaconMascot class="brand-logo" live=monitoring_live />
+                    <span
+                        class="brand-mascot-trigger"
+                        on:mousedown=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                        on:dblclick=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                        on:click=on_mascot_click
+                    >
+                        <BeaconMascot class="brand-logo" live=monitoring_live />
+                    </span>
                     <Show when=move || !sidebar_collapsed.get()>
                         <div class="brand-copy"><b>"Beacon"</b></div>
                     </Show>
@@ -879,7 +970,7 @@ pub fn App() -> impl IntoView {
                     </div>
                 </aside>
 
-                <main class=move || format!("main-pane page-{}", page.get().css_name())>
+                <main node_ref=main_pane_ref class=move || format!("main-pane page-{}", page.get().css_name())>
                     <div class="page-heading">
                         <div>
                             <h1>{move || page.get().label(t.get())}</h1>
@@ -1050,6 +1141,7 @@ pub fn App() -> impl IntoView {
                                     on_toggle_trust=toggle_trust
                                     t=t
                                     language=language
+                                    is_macos=is_macos
                                 />
                             </div>
                         }.into_any(),
@@ -1064,12 +1156,13 @@ pub fn App() -> impl IntoView {
                                     on_toggle_trust=toggle_trust
                                     t=t
                                     language=language
+                                    is_macos=is_macos
                                 />
                             </div>
                         }.into_any(),
                         Page::History => view! {
                             <div class="page-content">
-                                <HistoryPage rows=history t=t />
+                                <HistoryPage rows=history t=t is_macos=is_macos />
                             </div>
                         }.into_any(),
                         Page::Trust => view! {
@@ -1418,7 +1511,7 @@ fn DetailRow(label: impl Fn() -> &'static str + Send + Sync + 'static, value: St
 
 #[component]
 fn ConnectionSection(
-    rows: Memo<Vec<Connection>>,
+    rows: Memo<Vec<TableRow>>,
     selected_key: ReadSignal<Option<String>>,
     on_select: Callback<String>,
     filter: ReadSignal<Filter>,
@@ -1426,9 +1519,24 @@ fn ConnectionSection(
     on_toggle_trust: Callback<String>,
     #[prop(into)] t: Signal<T>,
     language: ReadSignal<Language>,
+    is_macos: Signal<bool>,
 ) -> impl IntoView {
     let pills_ref = NodeRef::<html::Div>::new();
+    let table_scroll_ref = NodeRef::<html::Div>::new();
+    let (table_scrolling, set_table_scrolling) = signal(false);
     let (slider_rect, set_slider_rect) = signal((0i32, 0i32, 0i32, 0i32, false));
+
+    use_smooth_scroll(table_scroll_ref, is_macos, Some(set_table_scrolling));
+
+    let displayed_rows = Memo::new(move |prev: Option<&Vec<TableRow>>| {
+        let next = rows.get();
+        if table_scrolling.get()
+            && let Some(prev_rows) = prev
+        {
+            return prev_rows.clone();
+        }
+        next
+    });
 
     let measure_slider = move || {
         let Some(container) = pills_ref.get_untracked() else {
@@ -1450,6 +1558,7 @@ fn ConnectionSection(
     Effect::new(move |_| {
         let _ = filter.get();
         let _ = language.get();
+        set_table_scrolling.set(false);
         // Wait one animation frame so DOM classes & text widths have settled
         if let Some(win) = web_sys::window() {
             let cb = Closure::once(move || {
@@ -1509,7 +1618,7 @@ fn ConnectionSection(
                 </div>
             </div>
 
-            <div class="table-scroll">
+            <div class="table-scroll" node_ref=table_scroll_ref>
                 <table class="connection-table">
                     <thead>
                         <tr>
@@ -1524,18 +1633,21 @@ fn ConnectionSection(
                     </thead>
                     <tbody class="table-body-animated">
                         <For
-                            each=move || rows.get()
-                            key=|row| format!(
-                                "{}:{}:{}:{}:{}:{}:{}",
-                                row.key(),
-                                row.count,
-                                row.status,
-                                row.signal,
-                                row.trusted,
-                                row.hostname,
-                                row.provider.as_deref().unwrap_or("")
-                            )
-                            children=move |row| {
+                            each=move || displayed_rows.get()
+                            key=|item| {
+                                let row = &item.0;
+                                format!(
+                                    "{}:{}:{}:{}:{}:{}:{}",
+                                    row.key(),
+                                    row.count,
+                                    row.status,
+                                    row.signal,
+                                    row.trusted,
+                                    row.hostname,
+                                    row.provider.as_deref().unwrap_or("")
+                                )
+                            }
+                            children=move |TableRow(row)| {
                                 let row_key = row.key();
                                 let row_key_cls = row_key.clone();
                                 let row_key_click = row_key.clone();
@@ -1609,11 +1721,25 @@ fn ConnectionSection(
 }
 
 #[component]
-fn HistoryPage(rows: ReadSignal<Vec<HistoryRow>>, #[prop(into)] t: Signal<T>) -> impl IntoView {
-    let enumerated_rows = move || {
-        let list: Vec<(usize, HistoryRow)> = rows.get().into_iter().enumerate().collect();
-        list
-    };
+fn HistoryPage(
+    rows: ReadSignal<Vec<HistoryRow>>,
+    #[prop(into)] t: Signal<T>,
+    is_macos: Signal<bool>,
+) -> impl IntoView {
+    let table_scroll_ref = NodeRef::<html::Div>::new();
+    let (table_scrolling, set_table_scrolling) = signal(false);
+    use_smooth_scroll(table_scroll_ref, is_macos, Some(set_table_scrolling));
+
+    let displayed_rows = Memo::new(move |prev: Option<&Vec<HistoryRow>>| {
+        let next = rows.get();
+        if table_scrolling.get()
+            && let Some(prev_rows) = prev
+        {
+            return prev_rows.clone();
+        }
+        next
+    });
+
     view! {
         <section class="page-panel">
             <PanelHeading
@@ -1621,7 +1747,7 @@ fn HistoryPage(rows: ReadSignal<Vec<HistoryRow>>, #[prop(into)] t: Signal<T>) ->
                 meta=Signal::derive(move || t.get().records_count(rows.get().len()))
                 icon=IconKind::Database
             />
-            <div class="table-scroll">
+            <div class="table-scroll" node_ref=table_scroll_ref>
                 <table class="connection-table">
                     <thead>
                         <tr>
@@ -1635,9 +1761,18 @@ fn HistoryPage(rows: ReadSignal<Vec<HistoryRow>>, #[prop(into)] t: Signal<T>) ->
                     </thead>
                     <tbody>
                         <For
-                            each=enumerated_rows
-                            key=|(i, r)| format!("{i}-{}-{}-{}-{}", r.process, r.remote_ip, r.remote_port, r.hostname)
-                            children=move |(_, row)| {
+                            each=move || displayed_rows.get()
+                            key=|r| format!(
+                                "{}:{}:{}:{}:{}:{}:{}",
+                                r.process,
+                                r.remote_ip,
+                                r.remote_port,
+                                r.hostname,
+                                r.signal,
+                                r.hits,
+                                r.last_seen
+                            )
+                            children=move |row| {
                                 let display_host = row.display_host().to_owned();
                                 let endpoint_title = if !row.hostname.is_empty() && row.hostname != row.remote_ip {
                                     format!("{} ({}:{})", row.hostname, row.remote_ip, row.remote_port)

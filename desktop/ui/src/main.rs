@@ -1,7 +1,9 @@
 mod app;
+mod celebration;
 mod charts;
 mod i18n;
 mod icons;
+mod smooth_scroll;
 mod snow;
 mod tauri;
 

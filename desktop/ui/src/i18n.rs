@@ -1,4 +1,4 @@
-pub const APP_VERSION: &str = "1.0.3";
+pub const APP_VERSION: &str = "1.0.4";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
@@ -351,6 +351,25 @@ impl T {
             Filter::Locked => self.filter_locked,
             Filter::Standby => self.filter_standby,
             Filter::New => self.filter_new,
+        }
+    }
+
+    pub fn happy_new_year(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Happy New Year",
+            Language::Uk => "З Новим роком",
+            Language::Pl => "Szczęśliwego Nowego Roku",
+            Language::De => "Frohes neues Jahr",
+            Language::Es => "Feliz Año Nuevo",
+            Language::Fr => "Bonne année",
+            Language::It => "Buon Anno",
+            Language::Pt => "Feliz Ano Novo",
+            Language::Tr => "Mutlu Yıllar",
+            Language::Zh => "新年快乐",
+            Language::Ja => "あけましておめでとう",
+            Language::Ko => "새해 복 많이 받으세요",
+            Language::Ar => "سنة جديدة سعيدة",
+            Language::Hi => "नव वर्ष की शुभकामनाएँ",
         }
     }
 

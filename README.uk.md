@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/y-lebid/beacon-net/releases/latest"><img src="https://img.shields.io/badge/Desktop-v1.0.3-4B89FF?style=flat-square&logo=rust&logoColor=white" alt="Desktop v1.0.3"></a>
+  <a href="https://github.com/y-lebid/beacon-net/releases/latest"><img src="https://img.shields.io/badge/Desktop-v1.0.4-4B89FF?style=flat-square&logo=rust&logoColor=white" alt="Desktop v1.0.4"></a>
   <a href="https://pypi.org/project/beacon-net/"><img src="https://img.shields.io/pypi/v/beacon-net?style=flat-square&label=CLI&color=3B82F6" alt="PyPI CLI"></a>
   <img src="https://img.shields.io/badge/UI-100%25%20Rust%20%28Leptos%20%2B%20Tauri%202%29-EA580C?style=flat-square" alt="100% Rust">
   <img src="https://img.shields.io/badge/%D0%9C%D0%BE%D0%B2%D0%B8-14%20%28CJK%20%D1%96%20RTL%29-10B981?style=flat-square" alt="14 мов">
@@ -70,7 +70,7 @@ Beacon CLI (`v2.4.1`) — це швидкий термінальний інте�
 
 ## Програма для комп’ютера
 
-Beacon Desktop (`v1.0.3`) — **100% нативна Rust-програма**, побудована на **Tauri 2** та **Leptos** (Rust → WebAssembly через Trunk), повністю без TypeScript, React і Node.js. Сканування сокетів, класифікація, список довіри, керування вікном, автооновлення й історія SQLite працюють у нативному Rust. Додаток підтримує **14 мов інтерфейсу** (англійська, українська, польська, німецька, іспанська, французька, італійська, португальська, турецька, спрощена китайська, японська, корейська, арабська з підтримкою RTL та гінді), тему Flagship Studio Dark і зимовий режим. Термінальний пакет залишається окремою програмою на Python.
+Beacon Desktop (`v1.0.4`) — **100% нативна Rust-програма**, побудована на **Tauri 2** та **Leptos** (Rust → WebAssembly через Trunk), повністю без TypeScript, React і Node.js. Сканування сокетів, класифікація, список довіри, керування вікном, автооновлення й історія SQLite працюють у нативному Rust. Додаток підтримує **14 мов інтерфейсу** (англійська, українська, польська, німецька, іспанська, французька, італійська, португальська, турецька, спрощена китайська, японська, корейська, арабська з підтримкою RTL та гінді), тему Flagship Studio Dark і зимовий режим. Термінальний пакет залишається окремою програмою на Python.
 
 ![Beacon Desktop — Live Radar та інспектор з’єднання](assets/desktop.png)
 
