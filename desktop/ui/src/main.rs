@@ -1,6 +1,7 @@
 mod app;
 mod celebration;
 mod charts;
+mod dev_console;
 mod i18n;
 mod icons;
 mod smooth_scroll;

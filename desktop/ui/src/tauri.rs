@@ -85,6 +85,45 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct DevTelemetry {
+    pub app_pid: u32,
+    pub os: String,
+    pub arch: String,
+    pub uptime_secs: u64,
+    pub rss_kb: Option<u64>,
+    pub scanner_online: bool,
+    pub scan_inflight: bool,
+    pub monitoring: bool,
+    pub total_scans: u64,
+    pub scan_ms_last: f32,
+    pub scan_ms_avg: f32,
+    pub scan_ms_min: f32,
+    pub scan_ms_max: f32,
+    pub scan_ms_p95: f32,
+    pub last_raw_sockets: usize,
+    pub active_rows: usize,
+    pub active_sockets: usize,
+    pub dns_cache_entries: usize,
+    pub dns_cache_capacity: usize,
+    pub dns_pending: usize,
+    pub dns_workers: usize,
+    pub dns_hits: u64,
+    pub dns_misses: u64,
+    pub dns_resolved: u64,
+    pub dns_failed: u64,
+    pub db_size_bytes: u64,
+    pub wal_size_bytes: u64,
+    pub db_row_count: i64,
+    pub pending_history_entries: usize,
+    pub sqlite_flushes: u64,
+    pub secs_since_flush: u64,
+    pub baseline_entries: usize,
+    pub trusted_count: usize,
+    pub config_dir: String,
+    pub last_error: Option<String>,
+}
+
 fn js_error_to_string(err: JsValue) -> String {
     if let Some(s) = err.as_string() {
         return s;
@@ -186,6 +225,30 @@ pub async fn get_history() -> Result<Vec<HistoryRow>, String> {
 
 pub async fn get_trust_ledger() -> Result<Vec<String>, String> {
     invoke_no_args("get_trust_ledger").await
+}
+
+pub async fn verify_dev_code(code: String) -> Result<bool, String> {
+    #[derive(Serialize)]
+    struct Args {
+        code: String,
+    }
+    invoke("verify_dev_code", &Args { code }).await
+}
+
+pub async fn get_dev_telemetry() -> Result<DevTelemetry, String> {
+    invoke_no_args("get_dev_telemetry").await
+}
+
+pub async fn dev_flush_history() -> Result<(), String> {
+    invoke_unit_no_args("dev_flush_history").await
+}
+
+pub async fn dev_clear_dns_cache() -> Result<(), String> {
+    invoke_unit_no_args("dev_clear_dns_cache").await
+}
+
+pub async fn dev_force_scan() -> Result<(), String> {
+    invoke_unit_no_args("dev_force_scan").await
 }
 
 pub async fn set_monitoring(enabled: bool) -> Result<(), String> {

@@ -2,6 +2,7 @@ use crate::celebration::{
     NY_SEEN_STORAGE_KEY, NewYearCelebration, current_local_year, is_new_years_day,
 };
 use crate::charts::{ActivityChart, AnimatedNumber, EngineSparkline, MetricSparkline};
+use crate::dev_console::DevConsolePage;
 use crate::i18n::{
     APP_VERSION, Filter, LANGUAGE_OPTIONS, Language, T, translate_signal_reason, translations,
 };
@@ -44,6 +45,7 @@ enum Page {
     History,
     Trust,
     Settings,
+    Dev,
 }
 
 impl Page {
@@ -61,7 +63,7 @@ impl Page {
             Page::Connections => 1,
             Page::History => 2,
             Page::Trust => 3,
-            Page::Settings => 4,
+            Page::Settings | Page::Dev => 4,
         }
     }
 
@@ -72,6 +74,7 @@ impl Page {
             Page::History => "history",
             Page::Trust => "trust",
             Page::Settings => "settings",
+            Page::Dev => "dev",
         }
     }
 
@@ -82,6 +85,7 @@ impl Page {
             Page::History => IconKind::History,
             Page::Trust => IconKind::ShieldCheck,
             Page::Settings => IconKind::Settings,
+            Page::Dev => IconKind::Cpu,
         }
     }
 
@@ -92,6 +96,7 @@ impl Page {
             Page::History => t.nav_history,
             Page::Trust => t.nav_trust,
             Page::Settings => t.nav_settings,
+            Page::Dev => t.dev_console_title(),
         }
     }
 }
@@ -166,6 +171,9 @@ pub fn App() -> impl IntoView {
 
     let initial_winter = tauri::storage_get("beacon.winterMode").as_deref() == Some("true");
     let (winter_mode, set_winter_mode) = signal(initial_winter);
+
+    let initial_dev = tauri::storage_get("beacon.devUnlocked").as_deref() == Some("true");
+    let (dev_unlocked, set_dev_unlocked) = signal(initial_dev);
 
     let (pending_update, set_pending_update) = signal(Option::<String>::None);
     let (update_dismissed, set_update_dismissed) = signal(false);
@@ -720,6 +728,14 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    let show_toast = Callback::new(move |msg: String| {
+        spawn_local(async move {
+            set_toast.set(msg);
+            TimeoutFuture::new(1800).await;
+            set_toast.set(String::new());
+        });
+    });
+
     let select_row = Callback::new(move |key: String| {
         set_selected_key.set(Some(key));
         set_inspector_open.set(true);
@@ -1208,7 +1224,32 @@ pub fn App() -> impl IntoView {
                                     pending_version=pending_update
                                     on_check_updates=Callback::new(move |_: ()| check_for_updates.run(true))
                                     on_install_update=install_update
+                                    dev_unlocked=dev_unlocked
+                                    on_dev_unlocked=Callback::new(move |_: ()| {
+                                        set_dev_unlocked.set(true);
+                                        tauri::storage_set("beacon.devUnlocked", "true");
+                                        set_page.set(Page::Dev);
+                                    })
+                                    on_open_dev=Callback::new(move |_: ()| set_page.set(Page::Dev))
                                     t=t
+                                />
+                            </div>
+                        }.into_any(),
+                        Page::Dev => view! {
+                            <div class="page-content">
+                                <DevConsolePage
+                                    platform=platform
+                                    language=language
+                                    winter_mode=winter_mode
+                                    fullscreen=fullscreen
+                                    on_back=Callback::new(move |_: ()| set_page.set(Page::Settings))
+                                    on_lock=Callback::new(move |_: ()| {
+                                        set_dev_unlocked.set(false);
+                                        tauri::storage_set("beacon.devUnlocked", "false");
+                                        set_page.set(Page::Settings);
+                                    })
+                                    on_replay_ny=trigger_ny_celebration
+                                    on_toast=show_toast
                                 />
                             </div>
                         }.into_any(),
@@ -1919,10 +1960,38 @@ fn SettingsPage(
     pending_version: ReadSignal<Option<String>>,
     on_check_updates: Callback<()>,
     on_install_update: Callback<()>,
+    dev_unlocked: ReadSignal<bool>,
+    on_dev_unlocked: Callback<()>,
+    on_open_dev: Callback<()>,
     #[prop(into)] t: Signal<T>,
 ) -> impl IntoView {
     let (lang_open, set_lang_open) = signal(false);
+    let (dev_prompt_open, set_dev_prompt_open) = signal(false);
+    let (dev_code_input, set_dev_code_input) = signal(String::new());
+    let (dev_code_error, set_dev_code_error) = signal(false);
     let picker_ref = NodeRef::<html::Div>::new();
+    let dev_input_ref = NodeRef::<html::Input>::new();
+
+    let submit_dev_code = Callback::new(move |_: ()| {
+        let code = dev_code_input.get_untracked();
+        if code.trim().is_empty() {
+            set_dev_code_error.set(true);
+            return;
+        }
+        spawn_local(async move {
+            match tauri::verify_dev_code(code).await {
+                Ok(true) => {
+                    set_dev_code_error.set(false);
+                    set_dev_code_input.set(String::new());
+                    set_dev_prompt_open.set(false);
+                    on_dev_unlocked.run(());
+                }
+                _ => {
+                    set_dev_code_error.set(true);
+                }
+            }
+        });
+    });
 
     // Close language popover on outside click or Escape
     let down_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::MouseEvent)>>);
@@ -2142,6 +2211,80 @@ fn SettingsPage(
                     <span>{move || t.get().network_privacy_desc}</span>
                 </div>
                 <b>{move || t.get().local_only_badge}</b>
+            </div>
+
+            <div class="setting-row">
+                <div>
+                    <strong><Icon kind=IconKind::Cpu size=14 class="inline-icon" /> {move || t.get().dev_console_title()}</strong>
+                    <span>{move || t.get().dev_console_desc()}</span>
+                </div>
+                {move || if dev_unlocked.get() {
+                    view! {
+                        <button
+                            type="button"
+                            class="button-secondary"
+                            on:click=move |_| on_open_dev.run(())
+                        >
+                            {move || t.get().dev_open_btn()}
+                        </button>
+                    }.into_any()
+                } else if dev_prompt_open.get() {
+                    view! {
+                        <div class="dev-unlock-box">
+                            <Show when=move || dev_code_error.get()>
+                                <span class="dev-code-error">{move || t.get().dev_code_invalid()}</span>
+                            </Show>
+                            <input
+                                type="password"
+                                node_ref=dev_input_ref
+                                class=move || if dev_code_error.get() { "dev-code-input is-error" } else { "dev-code-input" }
+                                prop:value=move || dev_code_input.get()
+                                placeholder=move || t.get().dev_code_placeholder()
+                                on:input=move |ev| {
+                                    set_dev_code_input.set(event_target_value(&ev));
+                                    set_dev_code_error.set(false);
+                                }
+                                on:keydown=move |ev: web_sys::KeyboardEvent| {
+                                    if ev.key() == "Enter" {
+                                        ev.prevent_default();
+                                        submit_dev_code.run(());
+                                    } else if ev.key() == "Escape" {
+                                        ev.stop_propagation();
+                                        set_dev_prompt_open.set(false);
+                                        set_dev_code_error.set(false);
+                                    }
+                                }
+                            />
+                            <button
+                                type="button"
+                                class="button-primary"
+                                on:click=move |_| submit_dev_code.run(())
+                            >
+                                {move || t.get().dev_unlock_btn()}
+                            </button>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! {
+                        <button
+                            type="button"
+                            class="button-secondary"
+                            on:click=move |_| {
+                                set_dev_code_error.set(false);
+                                set_dev_prompt_open.set(true);
+                                spawn_local(async move {
+                                    TimeoutFuture::new(30).await;
+                                    if let Some(el) = dev_input_ref.get_untracked() {
+                                        let _ = el.focus();
+                                    }
+                                });
+                            }
+                        >
+                            <Icon kind=IconKind::LockKeyhole size=13 />
+                            {move || t.get().dev_unlock_btn()}
+                        </button>
+                    }.into_any()
+                }}
             </div>
         </section>
     }

@@ -354,6 +354,120 @@ impl T {
         }
     }
 
+    pub fn dev_console_title(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Developer Console",
+            Language::Uk => "Меню розробника",
+            Language::Pl => "Konsola deweloperska",
+            Language::De => "Entwicklerkonsole",
+            Language::Es => "Consola de desarrollo",
+            Language::Fr => "Console développeur",
+            Language::It => "Console sviluppatore",
+            Language::Pt => "Console do desenvolvedor",
+            Language::Tr => "Geliştirici Konsolu",
+            Language::Zh => "开发者控制台",
+            Language::Ja => "開発者コンソール",
+            Language::Ko => "개발자 콘솔",
+            Language::Ar => "وحدة تحكم المطور",
+            Language::Hi => "डेवलपर कंसोल",
+        }
+    }
+
+    pub fn dev_console_desc(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Internal runtime telemetry, scanner timings, DNS pool & SQLite diagnostics",
+            Language::Uk => "Внутрішня телеметрія застосунку, таймінги сканера, DNS-пул та діагностика SQLite",
+            Language::Pl => "Wewnętrzna telemetria, czasy skanera, pula DNS i diagnostyka SQLite",
+            Language::De => "Interne Telemetrie, Scanner-Zeiten, DNS-Pool & SQLite-Diagnose",
+            Language::Es => "Telemetría interna, tiempos del escáner, pool DNS y diagnóstico SQLite",
+            Language::Fr => "Télémétrie interne, temps du scanner, pool DNS et diagnostic SQLite",
+            Language::It => "Telemetria interna, tempi scanner, pool DNS e diagnostica SQLite",
+            Language::Pt => "Telemetria interna, tempos do scanner, pool DNS e diagnóstico SQLite",
+            Language::Tr => "Dahili telemetri, tarayıcı süreleri, DNS havuzu ve SQLite tanılama",
+            Language::Zh => "内部运行时遥测、扫描延迟、DNS 池与 SQLite 诊断",
+            Language::Ja => "内部テレメトリ、スキャン遅延、DNS プールと SQLite 診断",
+            Language::Ko => "내부 런타임 텔레메트리, 스캐너 지연, DNS 풀 및 SQLite 진단",
+            Language::Ar => "القياسات الداخلية وأزمنة الفحص ومجمع DNS وتشخيص SQLite",
+            Language::Hi => "आंतरिक टेलीमेट्री, स्कैनर लेटेंसी, DNS पूल और SQLite डायग्नोस्टिक्स",
+        }
+    }
+
+    pub fn dev_unlock_btn(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Unlock",
+            Language::Uk => "Розблокувати",
+            Language::Pl => "Odblokuj",
+            Language::De => "Entsperren",
+            Language::Es => "Desbloquear",
+            Language::Fr => "Déverrouiller",
+            Language::It => "Sblocca",
+            Language::Pt => "Desbloquear",
+            Language::Tr => "Kilidi aç",
+            Language::Zh => "解锁",
+            Language::Ja => "ロック解除",
+            Language::Ko => "잠금 해제",
+            Language::Ar => "فتح القفل",
+            Language::Hi => "अनलॉक करें",
+        }
+    }
+
+    pub fn dev_open_btn(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Open",
+            Language::Uk => "Відкрити",
+            Language::Pl => "Otwórz",
+            Language::De => "Öffnen",
+            Language::Es => "Abrir",
+            Language::Fr => "Ouvrir",
+            Language::It => "Apri",
+            Language::Pt => "Abrir",
+            Language::Tr => "Aç",
+            Language::Zh => "打开",
+            Language::Ja => "開く",
+            Language::Ko => "열기",
+            Language::Ar => "فتح",
+            Language::Hi => "खोलें",
+        }
+    }
+
+    pub fn dev_code_placeholder(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Access code…",
+            Language::Uk => "Код доступу…",
+            Language::Pl => "Kod dostępu…",
+            Language::De => "Zugangscode…",
+            Language::Es => "Código de acceso…",
+            Language::Fr => "Code d'accès…",
+            Language::It => "Codice di accesso…",
+            Language::Pt => "Código de acesso…",
+            Language::Tr => "Erişim kodu…",
+            Language::Zh => "访问码…",
+            Language::Ja => "アクセスコード…",
+            Language::Ko => "액세스 코드…",
+            Language::Ar => "رمز الوصول…",
+            Language::Hi => "एक्सेस कोड…",
+        }
+    }
+
+    pub fn dev_code_invalid(&self) -> &'static str {
+        match self.lang {
+            Language::En => "Invalid code",
+            Language::Uk => "Невірний код",
+            Language::Pl => "Nieprawidłowy kod",
+            Language::De => "Ungültiger Code",
+            Language::Es => "Código inválido",
+            Language::Fr => "Code invalide",
+            Language::It => "Codice non valido",
+            Language::Pt => "Código inválido",
+            Language::Tr => "Geçersiz kod",
+            Language::Zh => "访问码无效",
+            Language::Ja => "無効なコード",
+            Language::Ko => "잘못된 코드",
+            Language::Ar => "رمز غير صالح",
+            Language::Hi => "अमान्य कोड",
+        }
+    }
+
     pub fn happy_new_year(&self) -> &'static str {
         match self.lang {
             Language::En => "Happy New Year",

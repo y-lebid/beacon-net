@@ -1,7 +1,7 @@
 #[path = "../../src/monitor.rs"]
 mod monitor;
 
-use monitor::{HistoryRow, MonitorSnapshot, MonitorStore};
+use monitor::{DevTelemetry, HistoryRow, MonitorSnapshot, MonitorStore};
 use serde::Serialize;
 use std::sync::{
     Mutex, MutexGuard,
@@ -179,6 +179,56 @@ fn set_monitoring(enabled: bool, state: State<'_, AppState>) -> Result<(), Strin
     Ok(())
 }
 
+// Those who read the source deserve the internal radar telemetry.
+const DEV_GATE_MASK: u8 = 0x5A;
+const DEV_GATE_CIPHER: [u8; 11] = [
+    0x18, 0x1F, 0x1B, 0x19, 0x15, 0x14, 0x77, 0x6D, 0x69, 0x69, 0x6B,
+];
+
+#[tauri::command]
+fn verify_dev_code(code: String) -> bool {
+    let normalized = code.trim().to_ascii_uppercase();
+    let bytes = normalized.as_bytes();
+    if bytes.len() != DEV_GATE_CIPHER.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&input, &expected) in bytes.iter().zip(DEV_GATE_CIPHER.iter()) {
+        diff |= (input ^ DEV_GATE_MASK) ^ expected;
+    }
+    diff == 0
+}
+
+#[tauri::command]
+fn get_dev_telemetry(state: State<'_, AppState>) -> Result<DevTelemetry, String> {
+    let guard = state.lock()?;
+    let monitor = guard.as_ref().ok_or_else(|| state.unavailable())?;
+    Ok(monitor.dev_telemetry())
+}
+
+#[tauri::command]
+fn dev_flush_history(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state.lock()?;
+    let monitor = guard.as_mut().ok_or_else(|| state.unavailable())?;
+    monitor.flush_history()
+}
+
+#[tauri::command]
+fn dev_clear_dns_cache(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state.lock()?;
+    let monitor = guard.as_ref().ok_or_else(|| state.unavailable())?;
+    monitor.clear_dns_cache();
+    Ok(())
+}
+
+#[tauri::command]
+fn dev_force_scan(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state.lock()?;
+    let monitor = guard.as_mut().ok_or_else(|| state.unavailable())?;
+    monitor.force_scan();
+    Ok(())
+}
+
 #[tauri::command]
 fn get_trust_ledger(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let guard = state.lock()?;
@@ -331,6 +381,11 @@ pub fn run() {
             set_process_trust,
             set_monitoring,
             get_trust_ledger,
+            verify_dev_code,
+            get_dev_telemetry,
+            dev_flush_history,
+            dev_clear_dns_cache,
+            dev_force_scan,
             check_update,
             get_update_progress,
             install_update

@@ -1,6 +1,6 @@
 use chrono::Utc;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs,
     net::IpAddr,
     path::{Path, PathBuf},
@@ -196,6 +196,21 @@ fn detect_provider(hostname: &str) -> Option<String> {
 struct DnsCacheState {
     entries: HashMap<String, (String, Instant)>,
     pending: HashSet<String>,
+    hits: u64,
+    misses: u64,
+    resolved: u64,
+    failed: u64,
+}
+
+struct DnsStats {
+    cache_entries: usize,
+    cache_capacity: usize,
+    pending: usize,
+    workers: usize,
+    hits: u64,
+    misses: u64,
+    resolved: u64,
+    failed: u64,
 }
 
 struct ReverseDnsResolver {
@@ -208,6 +223,10 @@ impl ReverseDnsResolver {
         let state = Arc::new(Mutex::new(DnsCacheState {
             entries: HashMap::with_capacity(256),
             pending: HashSet::with_capacity(64),
+            hits: 0,
+            misses: 0,
+            resolved: 0,
+            failed: 0,
         }));
         let (job_tx, job_rx) = mpsc::channel::<String>();
         let shared_rx = Arc::new(Mutex::new(job_rx));
@@ -227,7 +246,7 @@ impl ReverseDnsResolver {
                             }
                         };
 
-                        let (resolved, ttl) = match ip_owned
+                        let (resolved, ttl, ok) = match ip_owned
                             .parse::<IpAddr>()
                             .ok()
                             .and_then(|addr| dns_lookup::lookup_addr(&addr).ok())
@@ -235,16 +254,21 @@ impl ReverseDnsResolver {
                             Some(host) => {
                                 let cleaned = host.trim_end_matches('.').to_owned();
                                 if cleaned.is_empty() {
-                                    (ip_owned.clone(), DNS_FAILURE_TTL)
+                                    (ip_owned.clone(), DNS_FAILURE_TTL, false)
                                 } else {
-                                    (cleaned, DNS_SUCCESS_TTL)
+                                    (cleaned, DNS_SUCCESS_TTL, true)
                                 }
                             }
-                            None => (ip_owned.clone(), DNS_FAILURE_TTL),
+                            None => (ip_owned.clone(), DNS_FAILURE_TTL, false),
                         };
 
                         let now = Instant::now();
                         let mut guard = st.lock().unwrap_or_else(|e| e.into_inner());
+                        if ok {
+                            guard.resolved = guard.resolved.saturating_add(1);
+                        } else {
+                            guard.failed = guard.failed.saturating_add(1);
+                        }
                         if guard.entries.len() >= MAX_DNS_CACHE_ENTRIES {
                             guard.entries.retain(|_, (_, exp)| *exp > now);
                             if guard.entries.len() >= MAX_DNS_CACHE_ENTRIES
@@ -272,9 +296,12 @@ impl ReverseDnsResolver {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((host, expiry)) = guard.entries.get(ip) {
                 if *expiry > now {
-                    return host.clone();
+                    let host_cloned = host.clone();
+                    guard.hits = guard.hits.saturating_add(1);
+                    return host_cloned;
                 }
             }
+            guard.misses = guard.misses.saturating_add(1);
             guard.entries.remove(ip);
             if !guard.pending.contains(ip) && guard.pending.len() < MAX_PENDING_DNS_LOOKUPS {
                 guard.pending.insert(ip.to_owned());
@@ -291,6 +318,43 @@ impl ReverseDnsResolver {
 
         ip.to_owned()
     }
+
+    fn stats(&self) -> DnsStats {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        DnsStats {
+            cache_entries: guard.entries.len(),
+            cache_capacity: MAX_DNS_CACHE_ENTRIES,
+            pending: guard.pending.len(),
+            workers: DNS_WORKER_COUNT,
+            hits: guard.hits,
+            misses: guard.misses,
+            resolved: guard.resolved,
+            failed: guard.failed,
+        }
+    }
+
+    fn clear(&self) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.entries.clear();
+        guard.hits = 0;
+        guard.misses = 0;
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_self_rss_kb() -> Option<u64> {
+    let text = fs::read_to_string("/proc/self/status").ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            return rest.split_whitespace().next()?.parse::<u64>().ok();
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_self_rss_kb() -> Option<u64> {
+    None
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -333,8 +397,13 @@ pub struct MonitorStore {
     pending_history: HashMap<(String, String, u16), PendingHistoryEntry>,
     last_history_flush: Instant,
     history_dirty: bool,
+    sqlite_flushes: u64,
     activity: Vec<usize>,
+    started_at: Instant,
     last_scan: Instant,
+    total_scans: u64,
+    last_raw_sockets: usize,
+    scan_history_ms: VecDeque<f32>,
     pub error: Option<String>,
     pub scan_ms: f32,
     scanner_online: bool,
@@ -344,6 +413,45 @@ pub struct MonitorStore {
     scan_inflight: bool,
     config_dir: PathBuf,
     dns: ReverseDnsResolver,
+}
+
+#[derive(Clone, Serialize)]
+pub struct DevTelemetry {
+    pub app_pid: u32,
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub uptime_secs: u64,
+    pub rss_kb: Option<u64>,
+    pub scanner_online: bool,
+    pub scan_inflight: bool,
+    pub monitoring: bool,
+    pub total_scans: u64,
+    pub scan_ms_last: f32,
+    pub scan_ms_avg: f32,
+    pub scan_ms_min: f32,
+    pub scan_ms_max: f32,
+    pub scan_ms_p95: f32,
+    pub last_raw_sockets: usize,
+    pub active_rows: usize,
+    pub active_sockets: usize,
+    pub dns_cache_entries: usize,
+    pub dns_cache_capacity: usize,
+    pub dns_pending: usize,
+    pub dns_workers: usize,
+    pub dns_hits: u64,
+    pub dns_misses: u64,
+    pub dns_resolved: u64,
+    pub dns_failed: u64,
+    pub db_size_bytes: u64,
+    pub wal_size_bytes: u64,
+    pub db_row_count: i64,
+    pub pending_history_entries: usize,
+    pub sqlite_flushes: u64,
+    pub secs_since_flush: u64,
+    pub baseline_entries: usize,
+    pub trusted_count: usize,
+    pub config_dir: String,
+    pub last_error: Option<String>,
 }
 
 impl Drop for MonitorStore {
@@ -483,8 +591,13 @@ impl MonitorStore {
             pending_history: HashMap::with_capacity(64),
             last_history_flush: Instant::now(),
             history_dirty: true,
+            sqlite_flushes: 0,
             activity: vec![0; 60],
+            started_at: Instant::now(),
             last_scan: Instant::now() - Duration::from_secs(2),
+            total_scans: 0,
+            last_raw_sockets: 0,
+            scan_history_ms: VecDeque::with_capacity(64),
             error: None,
             scan_ms: 0.0,
             scanner_online: false,
@@ -567,6 +680,12 @@ impl MonitorStore {
     }
 
     fn apply_scan(&mut self, sockets: Vec<_native_rust::RawSocketRecord>, scan_ms: f32) {
+        self.total_scans = self.total_scans.saturating_add(1);
+        self.last_raw_sockets = sockets.len();
+        if self.scan_history_ms.len() >= 60 {
+            self.scan_history_ms.pop_front();
+        }
+        self.scan_history_ms.push_back(scan_ms);
         let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let mut grouped = std::collections::BTreeMap::new();
         for socket in sockets {
@@ -744,8 +863,87 @@ impl MonitorStore {
         }
         tx.commit().map_err(|e| e.to_string())?;
         self.last_history_flush = Instant::now();
+        self.sqlite_flushes = self.sqlite_flushes.saturating_add(1);
         self.history_dirty = true;
         Ok(())
+    }
+
+    pub fn clear_dns_cache(&self) {
+        self.dns.clear();
+    }
+
+    pub fn force_scan(&mut self) {
+        if !self.scan_inflight && self.scan_req_tx.send(()).is_ok() {
+            self.last_scan = Instant::now();
+            self.scan_inflight = true;
+        }
+    }
+
+    pub fn dev_telemetry(&self) -> DevTelemetry {
+        let dns = self.dns.stats();
+        let db_path = self.config_dir.join("history.db");
+        let wal_path = self.config_dir.join("history.db-wal");
+        let db_size_bytes = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+        let wal_size_bytes = fs::metadata(&wal_path).map(|m| m.len()).unwrap_or(0);
+        let db_row_count: i64 = self
+            .db
+            .query_row("SELECT COUNT(*) FROM connection_history", [], |r| r.get(0))
+            .unwrap_or(0);
+
+        let (avg, min, max, p95) = if self.scan_history_ms.is_empty() {
+            (0.0, 0.0, 0.0, 0.0)
+        } else {
+            let mut sorted: Vec<f32> = self.scan_history_ms.iter().copied().collect();
+            sorted.sort_by(|a, b| a.total_cmp(b));
+            let sum: f32 = sorted.iter().sum();
+            let avg = sum / sorted.len() as f32;
+            let min = sorted[0];
+            let max = *sorted.last().unwrap_or(&0.0);
+            let p95_idx = ((sorted.len() as f32 * 0.95).ceil() as usize)
+                .saturating_sub(1)
+                .min(sorted.len() - 1);
+            (avg, min, max, sorted[p95_idx])
+        };
+
+        let active_sockets = self.connections.iter().map(|r| r.count).sum();
+
+        DevTelemetry {
+            app_pid: std::process::id(),
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+            uptime_secs: self.started_at.elapsed().as_secs(),
+            rss_kb: read_self_rss_kb(),
+            scanner_online: self.scanner_online,
+            scan_inflight: self.scan_inflight,
+            monitoring: self.monitoring,
+            total_scans: self.total_scans,
+            scan_ms_last: self.scan_ms,
+            scan_ms_avg: avg,
+            scan_ms_min: min,
+            scan_ms_max: max,
+            scan_ms_p95: p95,
+            last_raw_sockets: self.last_raw_sockets,
+            active_rows: self.connections.len(),
+            active_sockets,
+            dns_cache_entries: dns.cache_entries,
+            dns_cache_capacity: dns.cache_capacity,
+            dns_pending: dns.pending,
+            dns_workers: dns.workers,
+            dns_hits: dns.hits,
+            dns_misses: dns.misses,
+            dns_resolved: dns.resolved,
+            dns_failed: dns.failed,
+            db_size_bytes,
+            wal_size_bytes,
+            db_row_count,
+            pending_history_entries: self.pending_history.len(),
+            sqlite_flushes: self.sqlite_flushes,
+            secs_since_flush: self.last_history_flush.elapsed().as_secs(),
+            baseline_entries: self.baseline_first_seen.len(),
+            trusted_count: self.trusted.len(),
+            config_dir: self.config_dir.display().to_string(),
+            last_error: self.error.clone(),
+        }
     }
 
     fn load_baseline(&mut self) -> Result<(), String> {
