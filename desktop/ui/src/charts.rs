@@ -225,6 +225,7 @@ pub fn AnimatedNumber(
     let (display, set_display) = signal(initial);
     let current = Rc::new(RefCell::new(initial));
     let active_raf = Arc::new(AtomicI32::new(0));
+    let active_cb = StoredValue::new_local(None::<Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>>);
 
     let cur_ref = current.clone();
     let raf_ref = active_raf.clone();
@@ -245,6 +246,12 @@ pub fn AnimatedNumber(
         if prev_id != 0 {
             let _ = win.cancel_animation_frame(prev_id);
         }
+        // Break any previous rAF closure Rc cycle before starting a new tween.
+        active_cb.update_value(|slot| {
+            if let Some(prev_rc) = slot.take() {
+                *prev_rc.borrow_mut() = None;
+            }
+        });
 
         let began = win.performance().map(|p| p.now()).unwrap_or(0.0);
         let cur_inner = cur_ref.clone();
@@ -277,6 +284,7 @@ pub fn AnimatedNumber(
                 raf_ref.store(id, Ordering::Relaxed);
             }
         }
+        active_cb.set_value(Some(cb));
     });
 
     on_cleanup(move || {
@@ -286,6 +294,11 @@ pub fn AnimatedNumber(
         {
             let _ = win.cancel_animation_frame(id);
         }
+        active_cb.update_value(|slot| {
+            if let Some(rc) = slot.take() {
+                *rc.borrow_mut() = None;
+            }
+        });
     });
 
     view! {

@@ -30,6 +30,8 @@ pub fn use_smooth_scroll<E>(
     let wheel_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::WheelEvent)>>);
     let scroll_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
     let mousedown_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::MouseEvent)>>);
+    let raf_slot_holder =
+        StoredValue::new_local(None::<Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>>);
     let attached_el = StoredValue::new_local(None::<HtmlElement>);
     let raf_id = Arc::new(AtomicI32::new(0));
     let alive = Arc::new(AtomicBool::new(true));
@@ -262,6 +264,7 @@ pub fn use_smooth_scroll<E>(
 
             let _ = el.add_event_listener_with_callback("wheel", cb.as_ref().unchecked_ref());
             wheel_cb.set_value(Some(cb));
+            raf_slot_holder.set_value(Some(raf_slot));
         }
 
         attached_el.set_value(Some(el));
@@ -275,6 +278,11 @@ pub fn use_smooth_scroll<E>(
         {
             let _ = w.cancel_animation_frame(id);
         }
+        raf_slot_holder.update_value(|slot| {
+            if let Some(rc) = slot.take() {
+                *rc.borrow_mut() = None;
+            }
+        });
         let tid = settle_cleanup.swap(0, Ordering::Relaxed);
         if tid != 0
             && let Some(w) = web_sys::window()

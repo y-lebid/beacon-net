@@ -207,6 +207,9 @@ pub fn SnowfallCanvas() -> impl IntoView {
     let active_cleanup = active.clone();
     let mouse_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::MouseEvent)>>);
     let resize_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
+    let visibility_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
+    let raf_slot_holder =
+        StoredValue::new_local(None::<Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>>);
 
     Effect::new(move |_| {
         let Some(canvas) = canvas_ref.get() else {
@@ -348,13 +351,19 @@ pub fn SnowfallCanvas() -> impl IntoView {
         let raf_ref = raf_id.clone();
         let active_ref = active.clone();
         let win_clone = win.clone();
+        let doc_loop = doc.clone();
         let cb: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
         let cb_clone = cb.clone();
 
         let dims_loop = dims.clone();
+        let state_loop = state.clone();
         *cb.borrow_mut() = Some(Closure::new(move |t_ms: f64| {
             if !active_ref.load(Ordering::Relaxed) {
                 *cb_clone.borrow_mut() = None;
+                return;
+            }
+            if doc_loop.hidden() {
+                raf_ref.store(0, Ordering::Relaxed);
                 return;
             }
 
@@ -362,7 +371,7 @@ pub fn SnowfallCanvas() -> impl IntoView {
             ctx.clear_rect(0.0, 0.0, css_w, css_h);
 
             let (mut flakes_guard, last_t) = {
-                let mut guard = state.borrow_mut();
+                let mut guard = state_loop.borrow_mut();
                 let prev = guard.1;
                 guard.1 = t_ms;
                 (guard, prev)
@@ -510,11 +519,46 @@ pub fn SnowfallCanvas() -> impl IntoView {
             }
         }));
 
-        if let Some(ref f) = *cb.borrow() {
-            if let Ok(id) = win.request_animation_frame(f.as_ref().unchecked_ref()) {
-                raf_id.store(id, Ordering::Relaxed);
-            }
+        // Pause snowfall while the window is hidden/minimized and resume cleanly on focus.
+        {
+            let doc_v = doc.clone();
+            let win_v = win.clone();
+            let active_v = active.clone();
+            let raf_v = raf_id.clone();
+            let cb_v = cb.clone();
+            let state_v = state.clone();
+            let vis_cb = Closure::new(move |_: web_sys::Event| {
+                if !active_v.load(Ordering::Relaxed) {
+                    return;
+                }
+                if doc_v.hidden() {
+                    let id = raf_v.swap(0, Ordering::Relaxed);
+                    if id != 0 {
+                        let _ = win_v.cancel_animation_frame(id);
+                    }
+                } else if raf_v.load(Ordering::Relaxed) == 0 {
+                    state_v.borrow_mut().1 = 0.0;
+                    if let Some(ref f) = *cb_v.borrow()
+                        && let Ok(id) = win_v.request_animation_frame(f.as_ref().unchecked_ref())
+                    {
+                        raf_v.store(id, Ordering::Relaxed);
+                    }
+                }
+            });
+            let _ = doc.add_event_listener_with_callback(
+                "visibilitychange",
+                vis_cb.as_ref().unchecked_ref(),
+            );
+            visibility_cb.update_value(|slot| *slot = Some(vis_cb));
         }
+
+        if !doc.hidden()
+            && let Some(ref f) = *cb.borrow()
+            && let Ok(id) = win.request_animation_frame(f.as_ref().unchecked_ref())
+        {
+            raf_id.store(id, Ordering::Relaxed);
+        }
+        raf_slot_holder.set_value(Some(cb));
     });
 
     on_cleanup(move || {
@@ -525,6 +569,11 @@ pub fn SnowfallCanvas() -> impl IntoView {
         {
             let _ = win.cancel_animation_frame(id);
         }
+        raf_slot_holder.update_value(|slot| {
+            if let Some(rc) = slot.take() {
+                *rc.borrow_mut() = None;
+            }
+        });
         mouse_cb.update_value(|slot| {
             if let Some(cb) = slot.take()
                 && let Some(win) = web_sys::window()
@@ -541,6 +590,16 @@ pub fn SnowfallCanvas() -> impl IntoView {
             {
                 let _ = win.remove_event_listener_with_callback(
                     "resize",
+                    cb.as_ref().unchecked_ref(),
+                );
+            }
+        });
+        visibility_cb.update_value(|slot| {
+            if let Some(cb) = slot.take()
+                && let Some(doc) = web_sys::window().and_then(|w| w.document())
+            {
+                let _ = doc.remove_event_listener_with_callback(
+                    "visibilitychange",
                     cb.as_ref().unchecked_ref(),
                 );
             }

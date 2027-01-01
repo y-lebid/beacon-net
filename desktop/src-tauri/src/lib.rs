@@ -149,9 +149,9 @@ fn get_snapshot(state: State<'_, AppState>) -> Result<MonitorSnapshot, String> {
 
 #[tauri::command]
 fn get_history(state: State<'_, AppState>) -> Result<Vec<HistoryRow>, String> {
-    let guard = state.lock()?;
-    let monitor = guard.as_ref().ok_or_else(|| state.unavailable())?;
-    Ok(monitor.history().to_vec())
+    let mut guard = state.lock()?;
+    let monitor = guard.as_mut().ok_or_else(|| state.unavailable())?;
+    Ok(monitor.history_fresh()?.to_vec())
 }
 
 #[tauri::command]
@@ -298,13 +298,18 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if matches!(
-                event,
-                WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)
-            ) {
+        .on_window_event(|window, event| match event {
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_) => {
                 push_window_state_if_changed(window);
             }
+            WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
+                if let Ok(mut guard) = window.state::<AppState>().lock()
+                    && let Some(monitor) = guard.as_mut()
+                {
+                    let _ = monitor.flush_history();
+                }
+            }
+            _ => {}
         })
         .manage(AppState {
             monitor: Mutex::new(monitor),

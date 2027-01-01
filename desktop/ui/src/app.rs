@@ -440,7 +440,7 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    // Refresh snapshot/history/ledger loop (650ms)
+    // Refresh snapshot/history/ledger loop (650ms active, 2500ms while window is hidden)
     let alive = Arc::new(AtomicBool::new(true));
     let alive_cleanup = alive.clone();
     Effect::new(move |_| {
@@ -450,25 +450,31 @@ pub fn App() -> impl IntoView {
                 set_ledger.set(list);
             }
             while alive_flag.load(Ordering::Relaxed) {
+                let is_hidden = web_sys::window()
+                    .and_then(|w| w.document())
+                    .map(|d| d.hidden())
+                    .unwrap_or(false);
                 match tauri::get_snapshot().await {
                     Ok(data) => {
                         set_snapshot.set(Some(data));
                         set_backend_error.set(String::new());
-                        let cur_page = page.get_untracked();
-                        if cur_page == Page::History
-                            && let Ok(rows) = tauri::get_history().await
-                        {
-                            set_history.set(rows);
-                        }
-                        if cur_page == Page::Trust
-                            && let Ok(list) = tauri::get_trust_ledger().await
-                        {
-                            set_ledger.set(list);
+                        if !is_hidden {
+                            let cur_page = page.get_untracked();
+                            if cur_page == Page::History
+                                && let Ok(rows) = tauri::get_history().await
+                            {
+                                set_history.set(rows);
+                            }
+                            if cur_page == Page::Trust
+                                && let Ok(list) = tauri::get_trust_ledger().await
+                            {
+                                set_ledger.set(list);
+                            }
                         }
                     }
                     Err(err) => set_backend_error.set(err),
                 }
-                TimeoutFuture::new(650).await;
+                TimeoutFuture::new(if is_hidden { 2500 } else { 650 }).await;
             }
         });
     });
@@ -610,24 +616,41 @@ pub fn App() -> impl IntoView {
             .collect::<Vec<_>>()
     });
 
-    let total_sockets = Memo::new(move |_| {
-        snapshot
-            .get()
-            .map(|s| s.connections.iter().map(|r| r.count).sum::<usize>())
-            .unwrap_or(0)
-    });
-
-    let count_signal = move |sig: &'static str| -> usize {
+    let signal_counts = Memo::new(move |_| {
         snapshot
             .get()
             .map(|s| {
-                s.connections
-                    .iter()
-                    .filter(|r| r.signal == sig)
-                    .map(|r| r.count)
-                    .sum()
+                let mut total = 0usize;
+                let mut unknown = 0usize;
+                let mut port_drift = 0usize;
+                let mut locked = 0usize;
+                let mut standby = 0usize;
+                for r in &s.connections {
+                    total += r.count;
+                    match r.signal.as_str() {
+                        "UNKNOWN" => unknown += r.count,
+                        "PORT-DRIFT" => port_drift += r.count,
+                        "LOCKED" => locked += r.count,
+                        "STANDBY" => standby += r.count,
+                        _ => {}
+                    }
+                }
+                (total, unknown, port_drift, locked, standby)
             })
-            .unwrap_or(0)
+            .unwrap_or((0, 0, 0, 0, 0))
+    });
+
+    let total_sockets = Memo::new(move |_| signal_counts.get().0);
+
+    let count_signal = move |sig: &'static str| -> usize {
+        let (_, unknown, port_drift, locked, standby) = signal_counts.get();
+        match sig {
+            "UNKNOWN" => unknown,
+            "PORT-DRIFT" => port_drift,
+            "LOCKED" => locked,
+            "STANDBY" => standby,
+            _ => 0,
+        }
     };
 
     let activity_values = Signal::derive(move || {
@@ -1555,17 +1578,27 @@ fn ConnectionSection(
         }
     };
 
+    let slider_raf_cb = StoredValue::new_local(None::<Closure<dyn FnMut()>>);
+    let slider_raf_id = StoredValue::new_local(0i32);
+
     Effect::new(move |_| {
         let _ = filter.get();
         let _ = language.get();
         set_table_scrolling.set(false);
-        // Wait one animation frame so DOM classes & text widths have settled
+        // Wait one animation frame so DOM classes & text widths have settled (zero leak).
         if let Some(win) = web_sys::window() {
-            let cb = Closure::once(move || {
+            let prev = slider_raf_id.get_value();
+            if prev != 0 {
+                let _ = win.cancel_animation_frame(prev);
+            }
+            let cb = Closure::new(move || {
+                slider_raf_id.set_value(0);
                 measure_slider();
             });
-            let _ = win.request_animation_frame(cb.as_ref().unchecked_ref());
-            cb.forget();
+            if let Ok(id) = win.request_animation_frame(cb.as_ref().unchecked_ref()) {
+                slider_raf_id.set_value(id);
+            }
+            slider_raf_cb.set_value(Some(cb));
         }
     });
 
@@ -1580,6 +1613,13 @@ fn ConnectionSection(
         }
     });
     on_cleanup(move || {
+        let prev = slider_raf_id.get_value();
+        if prev != 0
+            && let Some(win) = web_sys::window()
+        {
+            let _ = win.cancel_animation_frame(prev);
+        }
+        slider_raf_cb.set_value(None);
         resize_cb.update_value(|slot| {
             if let Some(cb) = slot.take()
                 && let Some(win) = web_sys::window()

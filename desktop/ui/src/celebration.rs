@@ -229,6 +229,8 @@ pub fn NewYearCelebration(
     let active_cleanup = active.clone();
     let raf_cleanup = raf_id.clone();
     let (pill_leaving, set_pill_leaving) = signal(false);
+    let raf_slot_holder =
+        StoredValue::new_local(None::<Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>>);
 
     Effect::new(move |_| {
         let Some(canvas) = canvas_ref.get() else {
@@ -496,6 +498,8 @@ pub fn NewYearCelebration(
             if elapsed_s >= duration_s {
                 ctx.clear_rect(0.0, 0.0, w, h);
                 active_loop.store(false, Ordering::Relaxed);
+                raf_id_loop.store(0, Ordering::Relaxed);
+                *raf_slot_loop.borrow_mut() = None;
                 on_finish.run(());
                 return;
             }
@@ -513,6 +517,7 @@ pub fn NewYearCelebration(
         {
             raf_id.store(id, Ordering::Relaxed);
         }
+        raf_slot_holder.set_value(Some(raf_slot));
     });
 
     on_cleanup(move || {
@@ -523,6 +528,11 @@ pub fn NewYearCelebration(
         {
             let _ = win.cancel_animation_frame(id);
         }
+        raf_slot_holder.update_value(|slot| {
+            if let Some(rc) = slot.take() {
+                *rc.borrow_mut() = None;
+            }
+        });
     });
 
     view! {

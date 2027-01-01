@@ -314,6 +314,9 @@ fn query_netlink_family(
     loop {
         let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast::<libc::c_void>(), buf.len(), 0) };
         if n < 0 {
+            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
             return Err(());
         }
         let n = n as usize;
@@ -570,9 +573,14 @@ fn resolve_missing_inodes(needed_inodes: &HashSet<u64>, cache: &mut LinuxCache) 
     let mut retained_pids = Vec::with_capacity(cache.known_net_pids.len());
 
     for &pid in &cache.known_net_pids {
-        checked_pids.insert(pid);
+        if !checked_pids.insert(pid) {
+            continue;
+        }
         if missing_inodes.is_empty() {
-            retained_pids.push(pid);
+            // Keep PID only if /proc/<pid> still exists so dead PIDs don't accumulate.
+            if std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                retained_pids.push(pid);
+            }
             continue;
         }
         let (accessible, _) = scan_pid_fds(pid, &mut missing_inodes, &mut cache.inode_cache);

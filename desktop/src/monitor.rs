@@ -3,10 +3,9 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     net::IpAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread,
@@ -21,7 +20,41 @@ const DNS_SUCCESS_TTL: Duration = Duration::from_secs(3600);
 const DNS_FAILURE_TTL: Duration = Duration::from_secs(300);
 const MAX_PENDING_DNS_LOOKUPS: usize = 256;
 const MAX_DNS_CACHE_ENTRIES: usize = 4096;
-const MAX_DNS_WORKERS: usize = 4;
+const DNS_WORKER_COUNT: usize = 4;
+const HISTORY_FLUSH_INTERVAL: Duration = Duration::from_secs(8);
+const MAX_HISTORY_ROWS_IN_DB: i64 = 50_000;
+
+#[cfg(unix)]
+fn restrict_dir_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+}
+
+#[cfg(not(unix))]
+fn restrict_dir_permissions(_path: &Path) {}
+
+#[cfg(unix)]
+fn restrict_file_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if path.exists() {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+}
+
+#[cfg(not(unix))]
+fn restrict_file_permissions(_path: &Path) {}
+
+fn atomic_write_private(path: &Path, content: &[u8]) -> Result<(), String> {
+    let tmp_path = path.with_extension("json.tmp");
+    fs::write(&tmp_path, content).map_err(|e| e.to_string())?;
+    restrict_file_permissions(&tmp_path);
+    fs::rename(&tmp_path, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        e.to_string()
+    })?;
+    restrict_file_permissions(path);
+    Ok(())
+}
 
 const PROVIDER_DOMAINS: &[(&str, &[&str])] = &[
     (
@@ -167,23 +200,75 @@ struct DnsCacheState {
 
 struct ReverseDnsResolver {
     state: Arc<Mutex<DnsCacheState>>,
-    active_workers: Arc<AtomicUsize>,
+    job_tx: Sender<String>,
 }
 
 impl ReverseDnsResolver {
     fn new() -> Self {
-        Self {
-            state: Arc::new(Mutex::new(DnsCacheState {
-                entries: HashMap::with_capacity(256),
-                pending: HashSet::with_capacity(64),
-            })),
-            active_workers: Arc::new(AtomicUsize::new(0)),
+        let state = Arc::new(Mutex::new(DnsCacheState {
+            entries: HashMap::with_capacity(256),
+            pending: HashSet::with_capacity(64),
+        }));
+        let (job_tx, job_rx) = mpsc::channel::<String>();
+        let shared_rx = Arc::new(Mutex::new(job_rx));
+
+        for idx in 0..DNS_WORKER_COUNT {
+            let rx = Arc::clone(&shared_rx);
+            let st = Arc::clone(&state);
+            let _ = thread::Builder::new()
+                .name(format!("beacon-dns-{idx}"))
+                .spawn(move || {
+                    loop {
+                        let ip_owned = {
+                            let guard = rx.lock().unwrap_or_else(|e| e.into_inner());
+                            match guard.recv() {
+                                Ok(ip) => ip,
+                                Err(_) => break,
+                            }
+                        };
+
+                        let (resolved, ttl) = match ip_owned
+                            .parse::<IpAddr>()
+                            .ok()
+                            .and_then(|addr| dns_lookup::lookup_addr(&addr).ok())
+                        {
+                            Some(host) => {
+                                let cleaned = host.trim_end_matches('.').to_owned();
+                                if cleaned.is_empty() {
+                                    (ip_owned.clone(), DNS_FAILURE_TTL)
+                                } else {
+                                    (cleaned, DNS_SUCCESS_TTL)
+                                }
+                            }
+                            None => (ip_owned.clone(), DNS_FAILURE_TTL),
+                        };
+
+                        let now = Instant::now();
+                        let mut guard = st.lock().unwrap_or_else(|e| e.into_inner());
+                        if guard.entries.len() >= MAX_DNS_CACHE_ENTRIES {
+                            guard.entries.retain(|_, (_, exp)| *exp > now);
+                            if guard.entries.len() >= MAX_DNS_CACHE_ENTRIES
+                                && let Some(oldest_key) = guard
+                                    .entries
+                                    .iter()
+                                    .min_by_key(|(_, (_, exp))| *exp)
+                                    .map(|(k, _)| k.clone())
+                            {
+                                guard.entries.remove(&oldest_key);
+                            }
+                        }
+                        guard.entries.insert(ip_owned.clone(), (resolved, now + ttl));
+                        guard.pending.remove(&ip_owned);
+                    }
+                });
         }
+
+        Self { state, job_tx }
     }
 
     fn resolve_or_enqueue(&self, ip: &str) -> String {
         let now = Instant::now();
-        let should_spawn = {
+        let should_enqueue = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((host, expiry)) = guard.entries.get(ip) {
                 if *expiry > now {
@@ -191,10 +276,7 @@ impl ReverseDnsResolver {
                 }
             }
             guard.entries.remove(ip);
-            if !guard.pending.contains(ip)
-                && guard.pending.len() < MAX_PENDING_DNS_LOOKUPS
-                && self.active_workers.load(Ordering::Relaxed) < MAX_DNS_WORKERS
-            {
+            if !guard.pending.contains(ip) && guard.pending.len() < MAX_PENDING_DNS_LOOKUPS {
                 guard.pending.insert(ip.to_owned());
                 true
             } else {
@@ -202,40 +284,9 @@ impl ReverseDnsResolver {
             }
         };
 
-        if should_spawn {
-            let ip_owned = ip.to_owned();
-            let state = Arc::clone(&self.state);
-            let workers = Arc::clone(&self.active_workers);
-            workers.fetch_add(1, Ordering::Relaxed);
-            thread::spawn(move || {
-                let (resolved, ttl) = match ip_owned
-                    .parse::<IpAddr>()
-                    .ok()
-                    .and_then(|addr| dns_lookup::lookup_addr(&addr).ok())
-                {
-                    Some(host) => {
-                        let cleaned = host.trim_end_matches('.').to_owned();
-                        if cleaned.is_empty() {
-                            (ip_owned.clone(), DNS_FAILURE_TTL)
-                        } else {
-                            (cleaned, DNS_SUCCESS_TTL)
-                        }
-                    }
-                    None => (ip_owned.clone(), DNS_FAILURE_TTL),
-                };
-
-                {
-                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                    if guard.entries.len() >= MAX_DNS_CACHE_ENTRIES {
-                        if let Some(first_key) = guard.entries.keys().next().cloned() {
-                            guard.entries.remove(&first_key);
-                        }
-                    }
-                    guard.entries.insert(ip_owned.clone(), (resolved, Instant::now() + ttl));
-                    guard.pending.remove(&ip_owned);
-                }
-                workers.fetch_sub(1, Ordering::Relaxed);
-            });
+        if should_enqueue && self.job_tx.send(ip.to_owned()).is_err() {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.pending.remove(ip);
         }
 
         ip.to_owned()
@@ -264,22 +315,12 @@ pub struct ConnectionRow {
     pub last_seen: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct SnapshotDiff {
-    pub added: Vec<(u32, u16, String, u16)>,
-    pub removed: Vec<(u32, u16, String, u16)>,
-    pub changed: Vec<(u32, u16, String, u16)>,
-}
-
-impl ConnectionRow {
-    pub fn stable_key(&self) -> (u32, u16, String, u16) {
-        (
-            self.pid,
-            self.local_port,
-            self.remote_ip.clone(),
-            self.remote_port,
-        )
-    }
+struct PendingHistoryEntry {
+    hostname: String,
+    signal: &'static str,
+    first_seen: String,
+    last_seen: String,
+    hits: i64,
 }
 
 pub struct MonitorStore {
@@ -288,19 +329,27 @@ pub struct MonitorStore {
     whitelist_stamp: Option<(SystemTime, u64)>,
     baseline_first_seen: HashMap<(String, String, u16), String>,
     connections: Vec<ConnectionRow>,
-    pub last_diff: SnapshotDiff,
     history: Vec<HistoryRow>,
+    pending_history: HashMap<(String, String, u16), PendingHistoryEntry>,
+    last_history_flush: Instant,
+    history_dirty: bool,
     activity: Vec<usize>,
     last_scan: Instant,
     pub error: Option<String>,
     pub scan_ms: f32,
     scanner_online: bool,
     monitoring: bool,
-    scan_tx: Sender<(Vec<_native_rust::RawSocketRecord>, f32)>,
+    scan_req_tx: Sender<()>,
     scan_rx: Receiver<(Vec<_native_rust::RawSocketRecord>, f32)>,
     scan_inflight: bool,
     config_dir: PathBuf,
     dns: ReverseDnsResolver,
+}
+
+impl Drop for MonitorStore {
+    fn drop(&mut self) {
+        let _ = self.flush_history();
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -324,7 +373,6 @@ pub struct MonitorSnapshot {
     pub scanner_online: bool,
     pub monitoring: bool,
     pub error: Option<String>,
-    pub diff: SnapshotDiff,
 }
 
 fn migrate_connection_history(conn: &mut Connection) -> rusqlite::Result<()> {
@@ -370,35 +418,84 @@ impl MonitorStore {
             .ok_or("Could not find the user home directory")?
             .join(".beacon");
         fs::create_dir_all(&root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
-        let mut db = Connection::open(root.join("history.db")).map_err(|e| e.to_string())?;
-        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS connection_history (id INTEGER PRIMARY KEY AUTOINCREMENT, process TEXT NOT NULL, remote_ip TEXT NOT NULL, hostname TEXT NOT NULL, remote_port INTEGER NOT NULL, signal_level TEXT NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, hit_count INTEGER NOT NULL DEFAULT 1, UNIQUE(process, remote_ip, remote_port)); CREATE INDEX IF NOT EXISTS idx_history_last_seen ON connection_history(last_seen DESC);").map_err(|e| e.to_string())?;
+        restrict_dir_permissions(&root);
+        let db_path = root.join("history.db");
+        let mut db = Connection::open(&db_path).map_err(|e| e.to_string())?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA busy_timeout=3000;
+             CREATE TABLE IF NOT EXISTS connection_history (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 process TEXT NOT NULL,
+                 remote_ip TEXT NOT NULL,
+                 hostname TEXT NOT NULL,
+                 remote_port INTEGER NOT NULL,
+                 signal_level TEXT NOT NULL,
+                 first_seen TEXT NOT NULL,
+                 last_seen TEXT NOT NULL,
+                 hit_count INTEGER NOT NULL DEFAULT 1,
+                 UNIQUE(process, remote_ip, remote_port)
+             );
+             CREATE INDEX IF NOT EXISTS idx_history_last_seen ON connection_history(last_seen DESC);",
+        )
+        .map_err(|e| e.to_string())?;
         migrate_connection_history(&mut db).map_err(|e| e.to_string())?;
+        restrict_file_permissions(&db_path);
+        restrict_file_permissions(&root.join("history.db-wal"));
+        restrict_file_permissions(&root.join("history.db-shm"));
+
+        // Keep database size bounded across long-term usage.
+        let _ = db.execute(
+            "DELETE FROM connection_history WHERE id NOT IN (SELECT id FROM connection_history ORDER BY last_seen DESC LIMIT ?1)",
+            params![MAX_HISTORY_ROWS_IN_DB],
+        );
+
         let whitelist_path = root.join("whitelist.json");
+        restrict_file_permissions(&whitelist_path);
         let trusted = read_trusted(&whitelist_path);
         let whitelist_stamp = file_stamp(&whitelist_path);
-        let (scan_tx, scan_rx) = mpsc::channel();
+
+        // Single persistent scanner worker thread (avoids spawning ~5,500 OS threads/hour).
+        let (scan_req_tx, scan_req_rx) = mpsc::channel::<()>();
+        let (scan_res_tx, scan_rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("beacon-scanner".to_owned())
+            .spawn(move || {
+                while scan_req_rx.recv().is_ok() {
+                    let started = Instant::now();
+                    let sockets = scan_tcp_sockets();
+                    let elapsed = started.elapsed().as_secs_f32() * 1000.0;
+                    if scan_res_tx.send((sockets, elapsed)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| format!("Cannot start scanner worker: {e}"))?;
+
         let mut store = Self {
             db,
             trusted,
             whitelist_stamp,
             baseline_first_seen: HashMap::new(),
             connections: Vec::new(),
-            last_diff: SnapshotDiff::default(),
             history: Vec::new(),
+            pending_history: HashMap::with_capacity(64),
+            last_history_flush: Instant::now(),
+            history_dirty: true,
             activity: vec![0; 60],
             last_scan: Instant::now() - Duration::from_secs(2),
             error: None,
             scan_ms: 0.0,
             scanner_online: false,
             monitoring: true,
-            scan_tx,
+            scan_req_tx,
             scan_rx,
             scan_inflight: false,
             config_dir: root,
             dns: ReverseDnsResolver::new(),
         };
         store.load_baseline()?;
-        store.load_history()?;
         Ok(store)
     }
 
@@ -449,14 +546,12 @@ impl MonitorStore {
             return;
         }
         self.last_scan = Instant::now();
-        self.scan_inflight = true;
-        let sender = self.scan_tx.clone();
-        thread::spawn(move || {
-            let started = Instant::now();
-            let sockets = scan_tcp_sockets();
-            let elapsed = started.elapsed().as_secs_f32() * 1000.0;
-            let _ = sender.send((sockets, elapsed));
-        });
+        if self.scan_req_tx.send(()).is_ok() {
+            self.scan_inflight = true;
+        } else {
+            self.error = Some("Scanner worker stopped unexpectedly".to_owned());
+            self.scanner_online = false;
+        }
     }
 
     pub fn snapshot(&mut self) -> MonitorSnapshot {
@@ -468,17 +563,11 @@ impl MonitorStore {
             scanner_online: self.scanner_online,
             monitoring: self.monitoring,
             error: self.error.clone(),
-            diff: self.last_diff.clone(),
         }
     }
 
     fn apply_scan(&mut self, sockets: Vec<_native_rust::RawSocketRecord>, scan_ms: f32) {
         let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        let previous: HashMap<_, _> = self
-            .connections
-            .iter()
-            .map(|row| (row.stable_key(), row.clone()))
-            .collect();
         let mut grouped = std::collections::BTreeMap::new();
         for socket in sockets {
             if socket.status == "TIME_WAIT"
@@ -510,6 +599,7 @@ impl MonitorStore {
         }
 
         let mut seen_this_scan: HashSet<(String, String, u16)> = HashSet::new();
+        let mut has_new_endpoint = false;
         self.connections = grouped
             .into_iter()
             .map(
@@ -530,6 +620,9 @@ impl MonitorStore {
                     let pair = (process.to_lowercase(), remote_ip.clone(), remote_port);
                     let is_new = !self.baseline_first_seen.contains_key(&pair)
                         && !seen_this_scan.contains(&pair);
+                    if is_new {
+                        has_new_endpoint = true;
+                    }
                     seen_this_scan.insert(pair.clone());
                     let first_seen = self
                         .baseline_first_seen
@@ -568,54 +661,91 @@ impl MonitorStore {
                 .then_with(|| left.remote_ip.cmp(&right.remote_ip))
                 .then_with(|| left.remote_port.cmp(&right.remote_port))
         });
-        let current: HashMap<_, _> = self
-            .connections
-            .iter()
-            .map(|row| (row.stable_key(), row))
-            .collect();
-        self.last_diff = SnapshotDiff {
-            added: current
-                .keys()
-                .filter(|key| !previous.contains_key(*key))
-                .cloned()
-                .collect(),
-            removed: previous
-                .keys()
-                .filter(|key| !current.contains_key(*key))
-                .cloned()
-                .collect(),
-            changed: current
-                .iter()
-                .filter_map(|(key, row)| {
-                    previous
-                        .get(key)
-                        .filter(|old| {
-                            old.status != row.status
-                                || old.signal != row.signal
-                                || old.trusted != row.trusted
-                                || old.count != row.count
-                                || old.exe_path != row.exe_path
-                                || old.hostname != row.hostname
-                        })
-                        .map(|_| key.clone())
-                })
-                .collect(),
-        };
+
         let active = self.connections.iter().map(|row| row.count).sum();
-        self.activity.rotate_left(1);
-        *self.activity.last_mut().unwrap() = active;
-        self.scanner_online = true;
-        if let Err(error) = self.record_history(&now) {
-            self.error = Some(error);
-        } else {
-            for pair in seen_this_scan {
-                self.baseline_first_seen
-                    .entry(pair)
-                    .or_insert_with(|| now.clone());
+        if !self.activity.is_empty() {
+            self.activity.rotate_left(1);
+            if let Some(last) = self.activity.last_mut() {
+                *last = active;
             }
+        }
+        self.scanner_online = true;
+
+        // Buffer history mutations in memory and batch-flush to SQLite to reduce SSD wear & CPU.
+        for row in &self.connections {
+            let key = (row.process.to_lowercase(), row.remote_ip.clone(), row.remote_port);
+            self.pending_history
+                .entry(key)
+                .and_modify(|entry| {
+                    if row.hostname != row.remote_ip {
+                        entry.hostname = row.hostname.clone();
+                    }
+                    entry.signal = row.signal;
+                    entry.last_seen = now.clone();
+                    entry.hits = entry.hits.saturating_add(row.count as i64);
+                })
+                .or_insert_with(|| PendingHistoryEntry {
+                    hostname: row.hostname.clone(),
+                    signal: row.signal,
+                    first_seen: row.first_seen.clone(),
+                    last_seen: now.clone(),
+                    hits: row.count as i64,
+                });
+        }
+        for pair in seen_this_scan {
+            self.baseline_first_seen
+                .entry(pair)
+                .or_insert_with(|| now.clone());
+        }
+
+        if has_new_endpoint || self.last_history_flush.elapsed() >= HISTORY_FLUSH_INTERVAL {
+            if let Err(error) = self.flush_history() {
+                self.error = Some(error);
+            } else {
+                self.error = None;
+            }
+        } else {
             self.error = None;
         }
         self.scan_ms = scan_ms;
+    }
+
+    pub fn flush_history(&mut self) -> Result<(), String> {
+        if self.pending_history.is_empty() {
+            return Ok(());
+        }
+        let batch = std::mem::take(&mut self.pending_history);
+        let tx = self.db.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "INSERT INTO connection_history(process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                     ON CONFLICT(process,remote_ip,remote_port) DO UPDATE SET
+                       hostname = CASE WHEN excluded.hostname != excluded.remote_ip THEN excluded.hostname ELSE connection_history.hostname END,
+                       signal_level = excluded.signal_level,
+                       last_seen = excluded.last_seen,
+                       hit_count = connection_history.hit_count + excluded.hit_count",
+                )
+                .map_err(|e| e.to_string())?;
+            for ((process, remote_ip, remote_port), entry) in batch {
+                stmt.execute(params![
+                    process,
+                    remote_ip,
+                    entry.hostname,
+                    remote_port,
+                    entry.signal,
+                    entry.first_seen,
+                    entry.last_seen,
+                    entry.hits
+                ])
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        self.last_history_flush = Instant::now();
+        self.history_dirty = true;
+        Ok(())
     }
 
     fn load_baseline(&mut self) -> Result<(), String> {
@@ -636,37 +766,10 @@ impl MonitorStore {
         Ok(())
     }
 
-    fn record_history(&mut self, now: &str) -> Result<(), String> {
-        let tx = self.db.transaction().map_err(|e| e.to_string())?;
-        for row in &self.connections {
-            tx.execute(
-                "INSERT INTO connection_history(process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count)
-                 VALUES (?1,?2,?3,?4,?5,?6,?6,?7)
-                 ON CONFLICT(process,remote_ip,remote_port) DO UPDATE SET
-                   hostname = CASE WHEN excluded.hostname != excluded.remote_ip THEN excluded.hostname ELSE connection_history.hostname END,
-                   signal_level = excluded.signal_level,
-                   last_seen = excluded.last_seen,
-                   hit_count = connection_history.hit_count + excluded.hit_count",
-                params![
-                    row.process.to_lowercase(),
-                    row.remote_ip,
-                    row.hostname,
-                    row.remote_port,
-                    row.signal,
-                    now,
-                    row.count as i64
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-        }
-        tx.commit().map_err(|e| e.to_string())?;
-        self.load_history()
-    }
-
     fn load_history(&mut self) -> Result<(), String> {
         let mut statement = self
             .db
-            .prepare("SELECT process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count FROM connection_history ORDER BY last_seen DESC LIMIT 500")
+            .prepare_cached("SELECT process,remote_ip,hostname,remote_port,signal_level,first_seen,last_seen,hit_count FROM connection_history ORDER BY last_seen DESC LIMIT 500")
             .map_err(|e| e.to_string())?;
         let rows = statement
             .query_map([], |r| {
@@ -687,7 +790,18 @@ impl MonitorStore {
             })
             .map_err(|e| e.to_string())?;
         self.history = rows.filter_map(Result::ok).collect();
+        self.history_dirty = false;
         Ok(())
+    }
+
+    pub fn history_fresh(&mut self) -> Result<&[HistoryRow], String> {
+        if !self.pending_history.is_empty() {
+            self.flush_history()?;
+        }
+        if self.history_dirty {
+            self.load_history()?;
+        }
+        Ok(&self.history)
     }
 
     pub fn toggle_trust(&mut self, process: &str) -> Result<bool, String> {
@@ -708,11 +822,9 @@ impl MonitorStore {
         let mut names: Vec<_> = self.trusted.iter().cloned().collect();
         names.sort();
         let path = self.config_dir.join("whitelist.json");
-        fs::write(
-            &path,
-            serde_json::to_string_pretty(&names).map_err(|e| e.to_string())? + "\n",
-        )
-        .map_err(|error| format!("Cannot save trust ledger: {error}"))?;
+        let serialized = serde_json::to_string_pretty(&names).map_err(|e| e.to_string())? + "\n";
+        atomic_write_private(&path, serialized.as_bytes())
+            .map_err(|error| format!("Cannot save trust ledger: {error}"))?;
         self.whitelist_stamp = file_stamp(&path);
         self.reclassify_current();
         Ok(trusted)
@@ -734,10 +846,6 @@ impl MonitorStore {
 
     pub fn trusted(&self) -> &HashSet<String> {
         &self.trusted
-    }
-
-    pub fn history(&self) -> &[HistoryRow] {
-        &self.history
     }
 }
 
