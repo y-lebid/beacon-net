@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::HtmlElement;
 
-const SCROLL_SETTLE_MS: f64 = 180.0;
+const SCROLL_SETTLE_MS: i32 = 180;
 
 fn now_ms() -> f64 {
     web_sys::window()
@@ -15,10 +15,10 @@ fn now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Attaches smooth notched-wheel gliding (for Linux WebKitGTK / Windows WebView2)
-/// without interfering with native macOS/touchpad pixel inertia, and notifies
-/// `is_scrolling` while a scroll gesture is active so background snapshots don't
-/// cause mid-scroll layout jumps.
+/// Attaches subpixel 60-144Hz wheel gliding (for notched mouse wheels on Linux
+/// WebKitGTK / Windows WebView2) without touching native macOS / touchpad pixel
+/// inertia, and notifies `set_scrolling` while scrolling is active so background
+/// snapshots don't trigger mid-scroll layout jumps.
 pub fn use_smooth_scroll<E>(
     el_ref: NodeRef<E>,
     is_macos: Signal<bool>,
@@ -34,16 +34,17 @@ pub fn use_smooth_scroll<E>(
     let raf_id = Arc::new(AtomicI32::new(0));
     let alive = Arc::new(AtomicBool::new(true));
     let settle_timer = Arc::new(AtomicI32::new(0));
+    let scrolling_flag = Arc::new(AtomicBool::new(false));
 
     let raf_cleanup = raf_id.clone();
     let alive_cleanup = alive.clone();
     let settle_cleanup = settle_timer.clone();
 
     Effect::new(move |_| {
-        let Some(div) = el_ref.get() else {
+        let Some(node) = el_ref.get() else {
             return;
         };
-        let Ok(el) = div.dyn_into::<HtmlElement>() else {
+        let Ok(el) = node.dyn_into::<HtmlElement>() else {
             return;
         };
         if attached_el.with_value(|slot| slot.is_some()) {
@@ -60,24 +61,28 @@ pub fn use_smooth_scroll<E>(
             .map(|m| m.matches())
             .unwrap_or(false);
 
-        // Shared animation state for smooth discrete wheel interpolation
+        // Shared animation state (zero DOM layout reads inside rAF)
         let anim_running = Rc::new(RefCell::new(false));
         let target_y = Rc::new(RefCell::new(el.scroll_top() as f64));
         let current_y = Rc::new(RefCell::new(el.scroll_top() as f64));
+        let cached_max_y = Rc::new(RefCell::new(0.0f64));
         let last_frame_ms = Rc::new(RefCell::new(0.0f64));
         let raf_slot: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
 
-        // Scroll activity tracker to defer live DOM churn during active scroll
+        // Scroll activity tracker (deduplicated so Leptos isn't notified 60x/s)
         if let Some(set_sc) = set_scrolling {
             let settle_cb_slot: Rc<RefCell<Option<Closure<dyn FnMut()>>>> =
                 Rc::new(RefCell::new(None));
             let settle_id = settle_timer.clone();
             let alive_s = alive.clone();
+            let flag_s = scrolling_flag.clone();
             let cb = Closure::new(move |_: web_sys::Event| {
                 if !alive_s.load(Ordering::Relaxed) {
                     return;
                 }
-                set_sc.set(true);
+                if !flag_s.swap(true, Ordering::Relaxed) {
+                    set_sc.set(true);
+                }
                 if let Some(w) = web_sys::window() {
                     let prev = settle_id.swap(0, Ordering::Relaxed);
                     if prev != 0 {
@@ -85,15 +90,17 @@ pub fn use_smooth_scroll<E>(
                     }
                     let alive_t = alive_s.clone();
                     let settle_id_t = settle_id.clone();
+                    let flag_t = flag_s.clone();
                     let timeout_cb = Closure::new(move || {
                         settle_id_t.store(0, Ordering::Relaxed);
+                        flag_t.store(false, Ordering::Relaxed);
                         if alive_t.load(Ordering::Relaxed) {
                             set_sc.set(false);
                         }
                     });
                     if let Ok(id) = w.set_timeout_with_callback_and_timeout_and_arguments_0(
                         timeout_cb.as_ref().unchecked_ref(),
-                        SCROLL_SETTLE_MS as i32,
+                        SCROLL_SETTLE_MS,
                     ) {
                         settle_id.store(id, Ordering::Relaxed);
                     }
@@ -121,12 +128,13 @@ pub fn use_smooth_scroll<E>(
             mousedown_cb.set_value(Some(cb));
         }
 
-        // Smooth wheel interpolation for notched mouse wheels (Linux / Windows)
+        // Subpixel 60-144Hz wheel interpolation (zero layout reads per frame!)
         if !reduced_motion {
             let el_raf = el.clone();
             let anim_running_raf = anim_running.clone();
             let target_raf = target_y.clone();
             let current_raf = current_y.clone();
+            let max_raf = cached_max_y.clone();
             let last_ms_raf = last_frame_ms.clone();
             let raf_slot_loop = raf_slot.clone();
             let raf_id_loop = raf_id.clone();
@@ -139,31 +147,30 @@ pub fn use_smooth_scroll<E>(
                 }
                 let prev = *last_ms_raf.borrow();
                 let dt = if prev > 0.0 {
-                    ((ts - prev) / 1000.0).clamp(0.001, 0.05)
+                    ((ts - prev) / 1000.0).clamp(0.001, 0.033)
                 } else {
                     1.0 / 60.0
                 };
                 *last_ms_raf.borrow_mut() = ts;
 
-                let max_scroll = (el_raf.scroll_height() - el_raf.client_height()).max(0) as f64;
+                let max_scroll = *max_raf.borrow();
                 let tgt = (*target_raf.borrow()).clamp(0.0, max_scroll);
                 *target_raf.borrow_mut() = tgt;
 
                 let mut cur = *current_raf.borrow();
                 let diff = tgt - cur;
-                if diff.abs() < 0.45 {
-                    el_raf.set_scroll_top(tgt.round() as i32);
+                if diff.abs() < 0.25 {
+                    el_raf.scroll_to_with_x_and_y(0.0, tgt);
                     *current_raf.borrow_mut() = tgt;
                     *anim_running_raf.borrow_mut() = false;
                     raf_id_loop.store(0, Ordering::Relaxed);
                     return;
                 }
 
-                // Critically-damped exponential glide (~18/s gives crisp, responsive Apple-like settle)
-                let step = diff * (1.0 - (-18.5 * dt).exp());
-                cur += step;
+                // Crisp critically-damped subpixel glide (~21/s)
+                cur += diff * (1.0 - (-21.0 * dt).exp());
                 *current_raf.borrow_mut() = cur;
-                el_raf.set_scroll_top(cur.round() as i32);
+                el_raf.scroll_to_with_x_and_y(0.0, cur);
 
                 if let Some(w) = web_sys::window()
                     && let Some(cb) = raf_slot_loop.borrow().as_ref()
@@ -177,6 +184,7 @@ pub fn use_smooth_scroll<E>(
             let anim_running_w = anim_running.clone();
             let target_w = target_y.clone();
             let current_w = current_y.clone();
+            let max_w = cached_max_y.clone();
             let last_ms_w = last_frame_ms.clone();
             let raf_slot_w = raf_slot.clone();
             let raf_id_w = raf_id.clone();
@@ -205,15 +213,18 @@ pub fn use_smooth_scroll<E>(
                     return;
                 }
 
-                let max_scroll = (el_w.scroll_height() - el_w.client_height()).max(0) as f64;
+                // Measure scroll bounds ONCE per wheel event (never inside rAF!)
+                let client_h = el_w.client_height() as f64;
+                let max_scroll = (el_w.scroll_height() as f64 - client_h).max(0.0);
                 if max_scroll <= 1.0 {
                     return;
                 }
+                *max_w.borrow_mut() = max_scroll;
 
                 let delta_px = match mode {
-                    1 => raw_dy * 38.0, // DOM_DELTA_LINE
-                    2 => raw_dy * (el_w.client_height() as f64 * 0.85), // DOM_DELTA_PAGE
-                    _ => raw_dy,        // DOM_DELTA_PIXEL
+                    1 => raw_dy * 38.0,            // DOM_DELTA_LINE
+                    2 => raw_dy * (client_h * 0.85), // DOM_DELTA_PAGE
+                    _ => raw_dy,                   // DOM_DELTA_PIXEL
                 };
 
                 let actual_scroll = el_w.scroll_top() as f64;

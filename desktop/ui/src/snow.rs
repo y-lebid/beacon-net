@@ -206,6 +206,7 @@ pub fn SnowfallCanvas() -> impl IntoView {
     let raf_cleanup = raf_id.clone();
     let active_cleanup = active.clone();
     let mouse_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::MouseEvent)>>);
+    let resize_cb = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
 
     Effect::new(move |_| {
         let Some(canvas) = canvas_ref.get() else {
@@ -269,10 +270,39 @@ pub fn SnowfallCanvas() -> impl IntoView {
             return;
         };
 
-        let (init_w, init_h) = canvas
-            .parent_element()
-            .map(|p| (p.client_width().max(1) as f64, p.client_height().max(1) as f64))
-            .unwrap_or((1400.0, 900.0));
+        let measure_canvas = |canvas: &HtmlCanvasElement,
+                              ctx: &CanvasRenderingContext2d,
+                              w_obj: &web_sys::Window|
+         -> (f64, f64, f64) {
+            let dpr = w_obj.device_pixel_ratio().clamp(1.0, 2.0);
+            let (css_w, css_h) = canvas
+                .parent_element()
+                .map(|p| (p.client_width().max(1) as f64, p.client_height().max(1) as f64))
+                .unwrap_or((1400.0, 900.0));
+            let target_w = (css_w * dpr).round() as u32;
+            let target_h = (css_h * dpr).round() as u32;
+            if canvas.width() != target_w || canvas.height() != target_h {
+                canvas.set_width(target_w);
+                canvas.set_height(target_h);
+            }
+            let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+            (css_w, css_h, dpr)
+        };
+
+        let (init_w, init_h, init_dpr) = measure_canvas(&canvas, &ctx, &win);
+        let dims = Rc::new(RefCell::new((init_w, init_h, init_dpr)));
+
+        {
+            let dims_r = dims.clone();
+            let canvas_r = canvas.clone();
+            let ctx_r = ctx.clone();
+            let win_r = win.clone();
+            let cb = Closure::new(move |_: web_sys::Event| {
+                *dims_r.borrow_mut() = measure_canvas(&canvas_r, &ctx_r, &win_r);
+            });
+            let _ = win.add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
+            resize_cb.update_value(|slot| *slot = Some(cb));
+        }
 
         let mut flakes = Vec::with_capacity(118);
         for _ in 0..50 {
@@ -321,25 +351,14 @@ pub fn SnowfallCanvas() -> impl IntoView {
         let cb: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
         let cb_clone = cb.clone();
 
+        let dims_loop = dims.clone();
         *cb.borrow_mut() = Some(Closure::new(move |t_ms: f64| {
             if !active_ref.load(Ordering::Relaxed) {
                 *cb_clone.borrow_mut() = None;
                 return;
             }
 
-            let dpr = win_clone.device_pixel_ratio().clamp(1.0, 2.0);
-            let (css_w, css_h) = canvas
-                .parent_element()
-                .map(|p| (p.client_width().max(1) as f64, p.client_height().max(1) as f64))
-                .unwrap_or((1400.0, 900.0));
-            let target_w = (css_w * dpr).round() as u32;
-            let target_h = (css_h * dpr).round() as u32;
-            if canvas.width() != target_w || canvas.height() != target_h {
-                canvas.set_width(target_w);
-                canvas.set_height(target_h);
-            }
-
-            let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+            let (css_w, css_h, _dpr) = *dims_loop.borrow();
             ctx.clear_rect(0.0, 0.0, css_w, css_h);
 
             let (mut flakes_guard, last_t) = {
@@ -512,6 +531,16 @@ pub fn SnowfallCanvas() -> impl IntoView {
             {
                 let _ = win.remove_event_listener_with_callback(
                     "mousemove",
+                    cb.as_ref().unchecked_ref(),
+                );
+            }
+        });
+        resize_cb.update_value(|slot| {
+            if let Some(cb) = slot.take()
+                && let Some(win) = web_sys::window()
+            {
+                let _ = win.remove_event_listener_with_callback(
+                    "resize",
                     cb.as_ref().unchecked_ref(),
                 );
             }
