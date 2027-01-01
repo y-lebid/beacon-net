@@ -293,6 +293,196 @@ async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<()
     app.restart();
 }
 
+#[derive(serde::Serialize, Default)]
+struct SystemWindowIcons {
+    minimize: Option<String>,
+    maximize: Option<String>,
+    restore: Option<String>,
+    close: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_icon_theme() -> Option<String> {
+    if let Ok(output) = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .output()
+        && output.status.success()
+    {
+        let raw = String::from_utf8_lossy(&output.stdout);
+        let theme = raw.trim().trim_matches('\'').trim_matches('"').trim();
+        if !theme.is_empty() {
+            return Some(theme.to_owned());
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        for rel in [
+            ".config/gtk-4.0/settings.ini",
+            ".config/gtk-3.0/settings.ini",
+            ".config/kdeglobals",
+        ] {
+            let path = std::path::PathBuf::from(&home).join(rel);
+            if let Ok(content) = std::fs::read_to_string(path) {
+                for line in content.lines() {
+                    let trimmed = line.trim();
+                    if let Some(val) = trimmed
+                        .strip_prefix("gtk-icon-theme-name")
+                        .or_else(|| trimmed.strip_prefix("Theme"))
+                        && let Some((_, rhs)) = val.split_once('=')
+                    {
+                        let theme = rhs.trim().trim_matches('"').trim_matches('\'');
+                        if !theme.is_empty() {
+                            return Some(theme.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn linux_icon_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        let h = std::path::PathBuf::from(home);
+        roots.push(h.join(".local/share/icons"));
+        roots.push(h.join(".icons"));
+    }
+    roots.push(std::path::PathBuf::from("/usr/local/share/icons"));
+    roots.push(std::path::PathBuf::from("/usr/share/icons"));
+    roots
+}
+
+#[cfg(target_os = "linux")]
+fn collect_theme_chain(primary: Option<String>, roots: &[std::path::PathBuf]) -> Vec<String> {
+    let mut queue = std::collections::VecDeque::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut ordered = Vec::new();
+
+    if let Some(t) = primary {
+        queue.push_back(t);
+    }
+    queue.push_back("Adwaita".to_owned());
+
+    while let Some(theme) = queue.pop_front() {
+        if ordered.len() >= 12 || !seen.insert(theme.clone()) {
+            continue;
+        }
+        ordered.push(theme.clone());
+        for root in roots {
+            let idx = root.join(&theme).join("index.theme");
+            if let Ok(content) = std::fs::read_to_string(idx) {
+                for line in content.lines() {
+                    if let Some(rest) = line.trim().strip_prefix("Inherits=") {
+                        for parent in rest.split(',') {
+                            let p = parent.trim();
+                            if !p.is_empty() && !seen.contains(p) {
+                                queue.push_back(p.to_owned());
+                            }
+                        }
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+    }
+    ordered
+}
+
+#[cfg(target_os = "linux")]
+fn load_linux_symbolic_icon(
+    themes: &[String],
+    roots: &[std::path::PathBuf],
+    filename: &str,
+) -> Option<String> {
+    const SUBDIRS: &[&str] = &[
+        "16x16/symbolic/actions",
+        "symbolic/ui",
+        "symbolic/actions",
+        "actions/symbolic",
+        "ui/symbolic",
+        "16/actions",
+        "16x16/actions",
+        "scalable/ui",
+        "scalable/actions",
+    ];
+
+    for theme in themes {
+        for root in roots {
+            let base = root.join(theme);
+            if !base.is_dir() {
+                continue;
+            }
+            for sub in SUBDIRS {
+                let candidate = base.join(sub).join(filename);
+                if candidate.is_file()
+                    && let Ok(mut svg) = std::fs::read_to_string(&candidate)
+                {
+                    if svg.len() > 65_536 || svg.to_ascii_lowercase().contains("<script") {
+                        continue;
+                    }
+                    // Ensure viewBox exists so CSS mask-size: contain scales cleanly (e.g. Papirus SVGs)
+                    if !svg.contains("viewBox")
+                        && let Some(pos) = svg.find("<svg")
+                        && let Some(end) = svg[pos..].find('>')
+                    {
+                        svg.insert_str(pos + end, " viewBox=\"0 0 16 16\"");
+                    }
+                    let encoded = encode_base64(svg.as_bytes());
+                    return Some(format!("data:image/svg+xml;base64,{encoded}"));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn get_system_window_icons() -> SystemWindowIcons {
+    #[cfg(target_os = "linux")]
+    {
+        let roots = linux_icon_roots();
+        let themes = collect_theme_chain(detect_linux_icon_theme(), &roots);
+        SystemWindowIcons {
+            minimize: load_linux_symbolic_icon(&themes, &roots, "window-minimize-symbolic.svg"),
+            maximize: load_linux_symbolic_icon(&themes, &roots, "window-maximize-symbolic.svg"),
+            restore: load_linux_symbolic_icon(&themes, &roots, "window-restore-symbolic.svg"),
+            close: load_linux_symbolic_icon(&themes, &roots, "window-close-symbolic.svg"),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        SystemWindowIcons::default()
+    }
+}
+
 pub fn run() {
     let (monitor, startup_error) = match MonitorStore::open() {
         Ok(monitor) => (Some(monitor), None),
@@ -370,6 +560,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_platform,
+            get_system_window_icons,
             get_window_state,
             window_minimize,
             window_toggle_maximize,

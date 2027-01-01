@@ -1,4 +1,4 @@
-pub const APP_VERSION: &str = "1.0.4";
+pub const APP_VERSION: &str = "1.5.0-beta.1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {

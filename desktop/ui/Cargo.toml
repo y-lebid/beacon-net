@@ -2,7 +2,7 @@
 
 [package]
 name = "beacon-ui"
-version = "1.0.4"
+version = "1.5.0-beta.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -20,6 +20,7 @@ web-sys = { version = "0.3", features = [
   "CanvasGradient",
   "CanvasRenderingContext2d",
   "Clipboard",
+  "CssStyleDeclaration",
   "Document",
   "DomRect",
   "Element",
@@ -35,6 +36,7 @@ web-sys = { version = "0.3", features = [
   "Node",
   "NodeList",
   "Performance",
+  "PointerEvent",
   "Storage",
   "WheelEvent",
   "Window",

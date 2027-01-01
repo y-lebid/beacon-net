@@ -108,19 +108,28 @@ pub fn MetricSparkline(
         <svg class="metric-spark" viewBox="0 0 64 30" preserveAspectRatio="none" aria-hidden="true">
             <defs>
                 <linearGradient id=grad_id x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0" stop-color="var(--tone)" stop-opacity="0.16" />
-                    <stop offset="1" stop-color="var(--tone)" stop-opacity="0" />
+                    <stop offset="0%" stop-color="var(--tone)" stop-opacity="0.32" />
+                    <stop offset="62%" stop-color="var(--tone)" stop-opacity="0.08" />
+                    <stop offset="100%" stop-color="var(--tone)" stop-opacity="0" />
                 </linearGradient>
             </defs>
             <path d=move || paths.get().1 fill=fill_url />
-            <path d=move || paths.get().0 fill="none" stroke="var(--tone)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            <path
+                class="metric-spark-line"
+                d=move || paths.get().0
+                fill="none"
+                stroke="var(--tone)"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+            />
         </svg>
     }
 }
 
 #[component]
 pub fn EngineSparkline(#[prop(into)] values: Signal<Vec<usize>>) -> impl IntoView {
-    let line_path = Memo::new(move |_| {
+    let paths = Memo::new(move |_| {
         let vals = values.get();
         let non_zero: Vec<f64> = vals.iter().copied().filter(|&v| v > 0).map(|v| v as f64).collect();
         let base: Vec<f64> = if non_zero.len() >= 4 {
@@ -148,12 +157,21 @@ pub fn EngineSparkline(#[prop(into)] values: Signal<Vec<usize>>) -> impl IntoVie
             .enumerate()
             .map(|(i, &v)| ((i as f64 / denom) * 100.0, 17.0 - ((v - s_min) / range) * 13.0))
             .collect();
-        smooth_svg_path(&coords)
+        let line = smooth_svg_path(&coords);
+        let area = format!("{line} L 100 20 L 0 20 Z");
+        (line, area)
     });
 
     view! {
         <svg class="engine-spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">
-            <path d=move || line_path.get() fill="none" stroke="var(--text-secondary)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            <defs>
+                <linearGradient id="engine-spark-fill" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stop-color="var(--status-success)" stop-opacity="0.24" />
+                    <stop offset="100%" stop-color="var(--status-success)" stop-opacity="0" />
+                </linearGradient>
+            </defs>
+            <path d=move || paths.get().1 fill="url(#engine-spark-fill)" />
+            <path d=move || paths.get().0 fill="none" stroke="var(--status-success)" stroke-opacity="0.82" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
     }
 }
@@ -163,23 +181,46 @@ pub fn ActivityChart(
     #[prop(into)] values: Signal<Vec<usize>>,
     #[prop(into)] t: Signal<T>,
 ) -> impl IntoView {
+    let stage_ref = NodeRef::<leptos::html::Div>::new();
+    let (hover_idx, set_hover_idx) = signal(Option::<usize>::None);
+
     let chart_data = Memo::new(move |_| {
         let vals = values.get();
         let max = vals.iter().copied().max().unwrap_or(0).max(1);
         let denom = (vals.len().saturating_sub(1)).max(1) as f64;
-        let coords: Vec<(f64, f64)> = vals
+        let raw_f64: Vec<f64> = vals.iter().map(|&v| v as f64).collect();
+        let smoothed = smooth_values(&raw_f64);
+        let coords: Vec<(f64, f64)> = smoothed
             .iter()
             .enumerate()
-            .map(|(i, &v)| ((i as f64 / denom) * 100.0, 93.0 - (v as f64 / max as f64) * 80.0))
+            .map(|(i, &v)| ((i as f64 / denom) * 100.0, 92.0 - (v / max as f64) * 76.0))
             .collect();
         let line = smooth_svg_path(&coords);
         let area = if coords.len() > 1 {
-            format!("{line} L 100 93 L 0 93 Z")
+            format!("{line} L 100 94 L 0 94 Z")
         } else {
             String::new()
         };
-        (max, coords.len() > 1, line, area)
+        let last_pt = coords.last().copied();
+        (max, vals, coords, line, area, last_pt)
     });
+
+    let on_pointer_move = move |ev: web_sys::PointerEvent| {
+        let Some(el) = stage_ref.get_untracked() else {
+            return;
+        };
+        let rect = el.get_bounding_client_rect();
+        if rect.width() <= 1.0 {
+            return;
+        }
+        let len = chart_data.with_untracked(|d| d.1.len());
+        if len < 2 {
+            return;
+        }
+        let ratio = ((ev.client_x() as f64 - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let idx = (ratio * (len - 1) as f64).round() as usize;
+        set_hover_idx.set(Some(idx.min(len - 1)));
+    };
 
     view! {
         <div class="chart-wrap">
@@ -188,24 +229,79 @@ pub fn ActivityChart(
                 <span>{move || ((chart_data.get().0 as f64) / 2.0).round() as usize}</span>
                 <span>"0"</span>
             </div>
-            <svg class="activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none">
-                <defs>
-                    <linearGradient id="activity-fill" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0" stop-color="var(--chart-fill, #4B89FF)" stop-opacity=".28" />
-                        <stop offset="1" stop-color="var(--chart-fill, #4B89FF)" stop-opacity="0" />
-                    </linearGradient>
-                </defs>
-                <line x1="0" x2="100" y1="13" y2="13" class="chart-grid" />
-                <line x1="0" x2="100" y1="53" y2="53" class="chart-grid" />
-                <line x1="0" x2="100" y1="93" y2="93" class="chart-grid" />
+            <div
+                class="chart-stage"
+                node_ref=stage_ref
+                on:pointermove=on_pointer_move
+                on:pointerleave=move |_| set_hover_idx.set(None)
+            >
+                <svg class="activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="activity-fill" x1="0" x2="0" y1="0" y2="1">
+                            <stop offset="0%" stop-color="var(--chart-fill, #4B89FF)" stop-opacity="0.34" />
+                            <stop offset="55%" stop-color="var(--chart-fill, #4B89FF)" stop-opacity="0.1" />
+                            <stop offset="100%" stop-color="var(--chart-fill, #4B89FF)" stop-opacity="0" />
+                        </linearGradient>
+                        <linearGradient id="activity-stroke" x1="0" x2="1" y1="0" y2="0">
+                            <stop offset="0%" stop-color="var(--chart-fill, #4B89FF)" stop-opacity="0.72" />
+                            <stop offset="65%" stop-color="var(--radar-accent, #5B9BFF)" stop-opacity="0.96" />
+                            <stop offset="100%" stop-color="var(--radar-accent-soft, #93C5FD)" stop-opacity="1" />
+                        </linearGradient>
+                    </defs>
+                    <line x1="0" x2="100" y1="16" y2="16" class="chart-grid" stroke-dasharray="2 3" />
+                    <line x1="0" x2="100" y1="54" y2="54" class="chart-grid" stroke-dasharray="2 3" />
+                    <line x1="0" x2="100" y1="92" y2="92" class="chart-grid" />
+                    {move || {
+                        let (_, _, ref coords, ref line, ref area, _) = chart_data.get();
+                        (coords.len() > 1).then(|| view! {
+                            <path d=area.clone() fill="url(#activity-fill)" />
+                            <path d=line.clone() class="chart-line" stroke="url(#activity-stroke)" />
+                        })
+                    }}
+                </svg>
+
                 {move || {
-                    let (_, has_data, line, area) = chart_data.get();
-                    has_data.then(|| view! {
-                        <path d=area fill="url(#activity-fill)" />
-                        <path d=line class="chart-line" />
-                    })
+                    let (_, ref vals, ref coords, _, _, last_pt) = chart_data.get();
+                    if let Some(idx) = hover_idx.get()
+                        && let Some(&(x, y)) = coords.get(idx)
+                        && let Some(&raw_val) = vals.get(idx)
+                    {
+                        let len = vals.len().max(1);
+                        let secs_ago = len.saturating_sub(1).saturating_sub(idx);
+                        let time_label = if secs_ago == 0 {
+                            t.get().chart_now.to_owned()
+                        } else {
+                            format!("-{secs_ago}s")
+                        };
+                        let tooltip_x = x.clamp(12.0, 88.0);
+                        view! {
+                            <div class="chart-crosshair" style:left=format!("{x:.2}%") />
+                            <div
+                                class="chart-hover-dot"
+                                style:left=format!("{x:.2}%")
+                                style:top=format!("{y:.2}%")
+                            />
+                            <div
+                                class="chart-tooltip"
+                                style:left=format!("{tooltip_x:.2}%")
+                            >
+                                <b>{raw_val}</b>
+                                <span>{time_label}</span>
+                            </div>
+                        }.into_any()
+                    } else if let Some((lx, ly)) = last_pt {
+                        view! {
+                            <div
+                                class="chart-live-dot"
+                                style:left=format!("{lx:.2}%")
+                                style:top=format!("{ly:.2}%")
+                            />
+                        }.into_any()
+                    } else {
+                        view! { <span /> }.into_any()
+                    }
                 }}
-            </svg>
+            </div>
             <div class="chart-x">
                 <span>{move || t.get().chart_minus_60s}</span>
                 <span>{move || t.get().chart_minus_30s}</span>

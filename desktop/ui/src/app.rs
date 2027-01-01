@@ -6,7 +6,17 @@ use crate::dev_console::DevConsolePage;
 use crate::i18n::{
     APP_VERSION, Filter, LANGUAGE_OPTIONS, Language, T, translate_signal_reason, translations,
 };
-use crate::icons::{BeaconMascot, Icon, IconKind, LinuxBtnKind, LinuxWindowIcon};
+use crate::icons::{BeaconMascot, Icon, IconKind, LinuxBtnKind, LinuxWindowIcon, WinterModeCtx};
+
+fn rubber_band(offset: f64, min: f64, max: f64) -> f64 {
+    if offset < min {
+        min - (min - offset).powf(0.72) * 0.45
+    } else if offset > max {
+        max + (offset - max).powf(0.72) * 0.45
+    } else {
+        offset
+    }
+}
 use crate::smooth_scroll::use_smooth_scroll;
 use crate::snow::SnowfallCanvas;
 use crate::tauri::{self, Connection, HistoryRow, Snapshot};
@@ -142,6 +152,7 @@ fn detect_initial_platform() -> &'static str {
 #[component]
 pub fn App() -> impl IntoView {
     let (platform, set_platform) = signal(detect_initial_platform().to_owned());
+    let (sys_win_icons, set_sys_win_icons) = signal(tauri::SystemWindowIcons::default());
     let is_macos = Signal::derive(move || platform.get() == "macos");
     let is_linux = Signal::derive(move || platform.get() == "linux");
     let fullscreen_shortcut = Signal::derive(move || if is_macos.get() { "⌃⌘F" } else { "F11" });
@@ -171,6 +182,7 @@ pub fn App() -> impl IntoView {
 
     let initial_winter = tauri::storage_get("beacon.winterMode").as_deref() == Some("true");
     let (winter_mode, set_winter_mode) = signal(initial_winter);
+    provide_context(WinterModeCtx(winter_mode));
 
     let initial_dev = tauri::storage_get("beacon.devUnlocked").as_deref() == Some("true");
     let (dev_unlocked, set_dev_unlocked) = signal(initial_dev);
@@ -215,7 +227,24 @@ pub fn App() -> impl IntoView {
 
     let search_ref = NodeRef::<html::Input>::new();
     let main_pane_ref = NodeRef::<html::Main>::new();
+    let nav_ref = NodeRef::<html::Nav>::new();
+    let nav_pill_ref = NodeRef::<html::Span>::new();
+    let (nav_dragging, set_nav_dragging) = signal(false);
+    let (nav_drag_idx, set_nav_drag_idx) = signal(Option::<usize>::None);
+    // (pointer_down, is_drag_started, nav_top, start_y, last_y)
+    let nav_drag_meta = StoredValue::new_local((false, false, 0.0f64, 0.0f64, 0.0f64));
     use_smooth_scroll(main_pane_ref, is_macos, None);
+
+    // Keep sidebar active pill synced whenever page changes (click, keyboard, or dev console)
+    Effect::new(move |_| {
+        let idx = page.get().index();
+        if !nav_dragging.get_untracked()
+            && let Some(pill) = nav_pill_ref.get_untracked()
+        {
+            let _ = web_sys::HtmlElement::style(&pill)
+                .set_property("transform", &format!("translate3d(0, {}px, 0)", idx * 46));
+        }
+    });
 
     // Persist winterMode
     Effect::new(move |_| {
@@ -315,6 +344,9 @@ pub fn App() -> impl IntoView {
     let window_state_closure = StoredValue::new_local(None::<Closure<dyn FnMut(web_sys::Event)>>);
     Effect::new(move |_| {
         spawn_local(async move {
+            if let Ok(icons) = tauri::get_system_window_icons().await {
+                set_sys_win_icons.set(icons);
+            }
             if tauri::storage_get("beacon.fullscreen").as_deref() == Some("true") {
                 let _ = tauri::window_set_fullscreen(true).await;
             }
@@ -779,183 +811,171 @@ pub fn App() -> impl IntoView {
                 <img
                     src=move || if winter_mode.get() { "/background-winter.png?v=hd" } else { "/background.png?v=hd" }
                     alt=""
+                    decoding="async"
                     class="window-bg-art"
                 />
             </div>
 
-            <header
+            <div
+                class="app-layout"
                 data-tauri-drag-region=""
-                class="titlebar"
                 on:mousedown=move |ev: web_sys::MouseEvent| {
                     if !fullscreen.get_untracked() && ev.button() == 0 {
-                        let inside_interactive = ev
+                        let is_self_or_drag = ev
                             .target()
                             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                            .and_then(|el| el.closest("button,input,.brand-mascot-trigger").ok().flatten())
-                            .is_some();
-                        if !inside_interactive {
+                            .map(|el| el.has_attribute("data-tauri-drag-region"))
+                            .unwrap_or(false);
+                        if is_self_or_drag {
+                            ev.prevent_default();
                             spawn_local(async {
                                 let _ = tauri::window_start_dragging().await;
                             });
                         }
                     }
                 }
-                on:dblclick=move |_| toggle_maximize.run(())
             >
-                <div class=move || if sidebar_collapsed.get() { "brand-lockup collapsed" } else { "brand-lockup" }>
-                    <span
-                        class="brand-mascot-trigger"
-                        on:mousedown=move |ev: web_sys::MouseEvent| ev.stop_propagation()
-                        on:dblclick=move |ev: web_sys::MouseEvent| ev.stop_propagation()
-                        on:click=on_mascot_click
-                    >
-                        <BeaconMascot class="brand-logo" live=monitoring_live />
-                    </span>
-                    <Show when=move || !sidebar_collapsed.get()>
-                        <div class="brand-copy"><b>"Beacon"</b></div>
-                    </Show>
-                </div>
-
-                <div class="titlebar-center">
-                    <label class="global-search">
-                        <Icon kind=IconKind::Search size=15 />
-                        <input
-                            id="global-search"
-                            node_ref=search_ref
-                            prop:value=move || query.get()
-                            on:input=move |ev| set_query.set(event_target_value(&ev))
-                            placeholder=move || t.get().search_placeholder
-                        />
-                        <kbd>{move || search_shortcut.get()}</kbd>
-                    </label>
-                </div>
-
-                <div class=move || if inspector_open.get() { "titlebar-actions inspector-open" } else { "titlebar-actions" }>
-                    <button
-                        type="button"
-                        class=move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) { "live-toggle is-live" } else { "live-toggle is-paused" }
-                        on:click=toggle_monitoring
-                    >
-                        {move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) {
-                            view! { <span class="pulse-dot" /> }.into_any()
-                        } else {
-                            view! { <Icon kind=IconKind::Pause size=13 /> }.into_any()
-                        }}
-                        {move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) { t.get().live } else { t.get().paused }}
-                    </button>
-
-                    <span class=move || if snapshot.get().map(|s| s.scanner_online).unwrap_or(false) { "engine-pill online" } else { "engine-pill offline" }>
-                        <span />
-                        {move || {
-                            let tr = t.get();
-                            if snapshot.get().map(|s| s.scanner_online).unwrap_or(false) {
-                                tr.rust_engine
-                            } else if !backend_error.get().is_empty() {
-                                tr.engine_error
-                            } else {
-                                tr.starting
-                            }
-                        }}
-                    </span>
-
-                    <button
-                        type="button"
-                        class=move || if inspector_open.get() { "icon-button panel-toggle active" } else { "icon-button panel-toggle" }
-                        title=move || if inspector_open.get() { t.get().hide_inspector } else { t.get().show_inspector }
-                        aria-label=move || if inspector_open.get() { t.get().hide_inspector } else { t.get().show_inspector }
-                        on:click=move |_| set_inspector_open.update(|o| *o = !*o)
-                    >
-                        {move || if inspector_open.get() {
-                            view! { <Icon kind=IconKind::PanelRightClose size=16 /> }
-                        } else {
-                            view! { <Icon kind=IconKind::PanelRightOpen size=16 /> }
-                        }}
-                    </button>
-
-                    <button
-                        type="button"
-                        class=move || if fullscreen.get() { "icon-button fullscreen-toggle active" } else { "icon-button fullscreen-toggle" }
-                        title=move || {
-                            let sc = fullscreen_shortcut.get();
-                            if fullscreen.get() { t.get().exit_fullscreen(sc) } else { t.get().enter_fullscreen(sc) }
-                        }
-                        aria-label=move || {
-                            let sc = fullscreen_shortcut.get();
-                            if fullscreen.get() { t.get().exit_fullscreen(sc) } else { t.get().enter_fullscreen(sc) }
-                        }
-                        on:click=move |_| toggle_fullscreen.run(())
-                    >
-                        {move || if fullscreen.get() {
-                            view! { <Icon kind=IconKind::Minimize size=15 /> }
-                        } else {
-                            view! { <Icon kind=IconKind::Maximize size=15 /> }
-                        }}
-                    </button>
-
-                    <Show when=move || !is_macos.get()>
-                        <div class="window-actions">
-                            <button
-                                type="button"
-                                title=move || t.get().minimize
-                                aria-label=move || t.get().minimize
-                                on:click=move |_| spawn_local(async { let _ = tauri::window_minimize().await; })
-                            >
-                                {move || if is_linux.get() {
-                                    view! { <LinuxWindowIcon kind=LinuxBtnKind::Minimize /> }.into_any()
-                                } else {
-                                    view! { <Icon kind=IconKind::Minus size=15 /> }.into_any()
-                                }}
-                            </button>
-                            <button
-                                type="button"
-                                title=move || if maximized.get() { t.get().restore } else { t.get().maximize }
-                                aria-label=move || if maximized.get() { t.get().restore } else { t.get().maximize }
-                                on:click=move |_| toggle_maximize.run(())
-                            >
-                                {move || {
-                                    let max = maximized.get();
-                                    if is_linux.get() {
-                                        view! { <LinuxWindowIcon kind=if max { LinuxBtnKind::Restore } else { LinuxBtnKind::Maximize } /> }.into_any()
-                                    } else if max {
-                                        view! { <Icon kind=IconKind::Minimize2 size=13 /> }.into_any()
-                                    } else {
-                                        view! { <Icon kind=IconKind::Maximize2 size=13 /> }.into_any()
-                                    }
-                                }}
-                            </button>
-                            <button
-                                type="button"
-                                class="close-button"
-                                title=move || t.get().close
-                                aria-label=move || t.get().close
-                                on:click=move |_| spawn_local(async { let _ = tauri::window_close().await; })
-                            >
-                                {move || if is_linux.get() {
-                                    view! { <LinuxWindowIcon kind=LinuxBtnKind::Close /> }.into_any()
-                                } else {
-                                    view! { <Icon kind=IconKind::X size=16 /> }.into_any()
-                                }}
-                            </button>
-                        </div>
-                    </Show>
-                </div>
-            </header>
-
-            <div class="app-layout">
                 <aside class=move || if sidebar_collapsed.get() { "sidebar collapsed" } else { "sidebar" }>
-                    <nav>
+                    <div
+                        data-tauri-drag-region=""
+                        class=move || if sidebar_collapsed.get() { "brand-lockup collapsed" } else { "brand-lockup" }
+                        on:dblclick=move |_| toggle_maximize.run(())
+                    >
                         <span
-                            class="nav-active-pill"
+                            class="brand-mascot-trigger"
+                            on:mousedown=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                            on:dblclick=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                            on:click=on_mascot_click
+                        >
+                            <BeaconMascot class="brand-logo" live=monitoring_live />
+                        </span>
+                        <Show when=move || !sidebar_collapsed.get()>
+                            <div class="brand-copy" data-tauri-drag-region=""><b data-tauri-drag-region="">"Beacon"</b></div>
+                        </Show>
+                    </div>
+
+                    <nav
+                        node_ref=nav_ref
+                        class=move || if nav_dragging.get() { "nav-jelly-dragging" } else { "" }
+                        on:pointerdown=move |ev: web_sys::PointerEvent| {
+                            if ev.button() != 0 {
+                                return;
+                            }
+                            let Some(nav_el) = nav_ref.get_untracked() else {
+                                return;
+                            };
+                            let rect_top = nav_el.get_bounding_client_rect().top();
+                            let cy = ev.client_y() as f64;
+                            // Wait for >= 6px drag movement before activating jelly drag mode
+                            nav_drag_meta.set_value((true, false, rect_top, cy, cy));
+                        }
+                        on:pointermove=move |ev: web_sys::PointerEvent| {
+                            let (down, started, rect_top, start_y, last_y) = nav_drag_meta.get_value();
+                            if !down {
+                                return;
+                            }
+                            let cy = ev.client_y() as f64;
+                            if !started {
+                                if (cy - start_y).abs() < 6.0 {
+                                    return;
+                                }
+                                if let Some(nav_el) = nav_ref.get_untracked() {
+                                    let _ = nav_el.set_pointer_capture(ev.pointer_id());
+                                }
+                                set_nav_dragging.set(true);
+                            }
+                            let vy = cy - last_y;
+                            let step = 46.0;
+                            let max_idx = Page::ALL.len() - 1;
+                            let max_y = (max_idx as f64) * step;
+                            let clamped = rubber_band((cy - rect_top) - 21.0, 0.0, max_y);
+                            let idx = (clamped / step).round().clamp(0.0, max_idx as f64) as usize;
+                            nav_drag_meta.set_value((true, true, rect_top, start_y, cy));
+                            if nav_drag_idx.get_untracked() != Some(idx) {
+                                set_nav_drag_idx.set(Some(idx));
+                            }
+                            if let Some(pill) = nav_pill_ref.get_untracked() {
+                                let sy = 1.05 + (vy.abs() * 0.007).min(0.13);
+                                let sx = 0.985 - (vy.abs() * 0.002).min(0.025);
+                                let _ = web_sys::HtmlElement::style(&pill).set_property(
+                                    "transform",
+                                    &format!("translate3d(0, {clamped:.2}px, 0) scale({sx:.3}, {sy:.3})"),
+                                );
+                            }
+                        }
+                        on:pointerup=move |ev: web_sys::PointerEvent| {
+                            let (down, started, rect_top, _, _) = nav_drag_meta.get_value();
+                            if !down {
+                                return;
+                            }
+                            nav_drag_meta.set_value((false, false, 0.0, 0.0, 0.0));
+                            let max_idx = Page::ALL.len() - 1;
+                            let local_y = (ev.client_y() as f64 - rect_top) - 21.0;
+                            let idx = (local_y / 46.0).round().clamp(0.0, max_idx as f64) as usize;
+                            let next_page = Page::ALL[idx];
+
+                            if started {
+                                if let Some(nav_el) = nav_ref.get_untracked() {
+                                    let _ = nav_el.release_pointer_capture(ev.pointer_id());
+                                }
+                                set_nav_drag_idx.set(None);
+                                set_nav_dragging.set(false);
+                                // Defer target transform 1 frame so CSS spring transition re-enables after .is-jelly removal
+                                let target_y = next_page.index() * 46;
+                                spawn_local(async move {
+                                    TimeoutFuture::new(16).await;
+                                    if !nav_dragging.get_untracked()
+                                        && let Some(pill) = nav_pill_ref.get_untracked()
+                                    {
+                                        let _ = web_sys::HtmlElement::style(&pill)
+                                            .set_property("transform", &format!("translate3d(0, {target_y}px, 0)"));
+                                    }
+                                });
+                            }
+                            if page.get_untracked() != next_page {
+                                set_page.set(next_page);
+                            }
+                        }
+                        on:pointercancel=move |ev: web_sys::PointerEvent| {
+                            let (_, started, _, _, _) = nav_drag_meta.get_value();
+                            if started && let Some(nav_el) = nav_ref.get_untracked() {
+                                let _ = nav_el.release_pointer_capture(ev.pointer_id());
+                            }
+                            nav_drag_meta.set_value((false, false, 0.0, 0.0, 0.0));
+                            set_nav_drag_idx.set(None);
+                            set_nav_dragging.set(false);
+                            let target_y = page.get_untracked().index() * 46;
+                            if let Some(pill) = nav_pill_ref.get_untracked() {
+                                let _ = web_sys::HtmlElement::style(&pill)
+                                    .set_property("transform", &format!("translate3d(0, {target_y}px, 0)"));
+                            }
+                        }
+                    >
+                        <span
+                            node_ref=nav_pill_ref
+                            class=move || if nav_dragging.get() { "nav-active-pill is-jelly" } else { "nav-active-pill" }
                             aria-hidden="true"
-                            style:transform=move || format!("translateY({}px)", page.get().index() * 46)
+                            style:transform=move || format!("translate3d(0, {}px, 0)", page.get().index() * 46)
                         />
                         {Page::ALL.into_iter().map(|item| {
+                            let item_idx = item.index();
                             view! {
                                 <button
                                     type="button"
                                     title=move || item.label(t.get())
-                                    class=move || if page.get() == item { "nav-item active" } else { "nav-item" }
-                                    on:click=move |_| set_page.set(item)
+                                    class=move || {
+                                        let active = match nav_drag_idx.get() {
+                                            Some(di) => di == item_idx,
+                                            None => page.get() == item,
+                                        };
+                                        if active { "nav-item active" } else { "nav-item" }
+                                    }
+                                    on:click=move |ev: web_sys::MouseEvent| {
+                                        // Only handle keyboard activation (detail == 0); pointerup owns all mouse/touch
+                                        if ev.detail() == 0 {
+                                            set_page.set(item);
+                                        }
+                                    }
                                 >
                                     <Icon kind=item.icon() size=19 />
                                     <span>{move || item.label(t.get())}</span>
@@ -965,7 +985,7 @@ pub fn App() -> impl IntoView {
                         }).collect_view()}
                     </nav>
 
-                    <div class="sidebar-spacer" />
+                    <div class="sidebar-spacer" data-tauri-drag-region="" />
 
                     <div class="engine-card">
                         <div class="engine-card-head">
@@ -1009,13 +1029,193 @@ pub fn App() -> impl IntoView {
                     </div>
                 </aside>
 
-                <main node_ref=main_pane_ref class=move || format!("main-pane page-{}", page.get().css_name())>
-                    <div class="page-heading">
-                        <div>
-                            <h1>{move || page.get().label(t.get())}</h1>
-                            <p>{move || t.get().header_subtitle}</p>
+                <div class="workspace-column">
+                    <header
+                        data-tauri-drag-region=""
+                        class="titlebar"
+                        on:dblclick=move |ev: web_sys::MouseEvent| {
+                            let is_drag = ev
+                                .target()
+                                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                .map(|el| el.has_attribute("data-tauri-drag-region"))
+                                .unwrap_or(false);
+                            if is_drag {
+                                toggle_maximize.run(());
+                            }
+                        }
+                    >
+                        <div class="titlebar-center" data-tauri-drag-region="">
+                            <label class="global-search">
+                                <Icon kind=IconKind::Search size=15 />
+                                <input
+                                    id="global-search"
+                                    node_ref=search_ref
+                                    prop:value=move || query.get()
+                                    on:input=move |ev| set_query.set(event_target_value(&ev))
+                                    placeholder=move || t.get().search_placeholder
+                                />
+                                <kbd>{move || search_shortcut.get()}</kbd>
+                            </label>
                         </div>
-                    </div>
+
+                        <div class="titlebar-actions">
+                            <div class="glass-cluster status-cluster">
+                                <button
+                                    type="button"
+                                    class=move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) { "live-toggle is-live" } else { "live-toggle is-paused" }
+                                    on:click=toggle_monitoring
+                                >
+                                    {move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) {
+                                        view! { <span class="pulse-dot" /> }.into_any()
+                                    } else {
+                                        view! { <Icon kind=IconKind::Pause size=13 /> }.into_any()
+                                    }}
+                                    {move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) { t.get().live } else { t.get().paused }}
+                                </button>
+
+                                <span class=move || if snapshot.get().map(|s| s.scanner_online).unwrap_or(false) { "engine-pill online" } else { "engine-pill offline" }>
+                                    <span />
+                                    {move || {
+                                        let tr = t.get();
+                                        if snapshot.get().map(|s| s.scanner_online).unwrap_or(false) {
+                                            tr.rust_engine
+                                        } else if !backend_error.get().is_empty() {
+                                            tr.engine_error
+                                        } else {
+                                            tr.starting
+                                        }
+                                    }}
+                                </span>
+                            </div>
+
+                            <div class="glass-cluster tool-cluster">
+                                <button
+                                    type="button"
+                                    class=move || if inspector_open.get() { "icon-button glass-circle panel-toggle active" } else { "icon-button glass-circle panel-toggle" }
+                                    title=move || if inspector_open.get() { t.get().hide_inspector } else { t.get().show_inspector }
+                                    aria-label=move || if inspector_open.get() { t.get().hide_inspector } else { t.get().show_inspector }
+                                    on:click=move |_| set_inspector_open.update(|o| *o = !*o)
+                                >
+                                    {move || if inspector_open.get() {
+                                        view! { <Icon kind=IconKind::PanelRightClose size=16 /> }
+                                    } else {
+                                        view! { <Icon kind=IconKind::PanelRightOpen size=16 /> }
+                                    }}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    class=move || if fullscreen.get() { "icon-button glass-circle fullscreen-toggle active" } else { "icon-button glass-circle fullscreen-toggle" }
+                                    title=move || {
+                                        let sc = fullscreen_shortcut.get();
+                                        if fullscreen.get() { t.get().exit_fullscreen(sc) } else { t.get().enter_fullscreen(sc) }
+                                    }
+                                    aria-label=move || {
+                                        let sc = fullscreen_shortcut.get();
+                                        if fullscreen.get() { t.get().exit_fullscreen(sc) } else { t.get().enter_fullscreen(sc) }
+                                    }
+                                    on:click=move |_| toggle_fullscreen.run(())
+                                >
+                                    {move || if fullscreen.get() {
+                                        view! { <Icon kind=IconKind::Minimize size=15 /> }
+                                    } else {
+                                        view! { <Icon kind=IconKind::Maximize size=15 /> }
+                                    }}
+                                </button>
+                            </div>
+
+                            <Show when=move || !is_macos.get()>
+                                <div class="window-actions">
+                                    <button
+                                        type="button"
+                                        title=move || t.get().minimize
+                                        aria-label=move || t.get().minimize
+                                        on:click=move |_| spawn_local(async { let _ = tauri::window_minimize().await; })
+                                    >
+                                        {move || if is_linux.get() {
+                                            if let Some(uri) = sys_win_icons.get().minimize {
+                                                let mask = format!("url(\"{uri}\")");
+                                                view! {
+                                                    <span
+                                                        class="sys-win-icon"
+                                                        style:mask-image=mask.clone()
+                                                        style:-webkit-mask-image=mask
+                                                    />
+                                                }.into_any()
+                                            } else {
+                                                view! { <LinuxWindowIcon kind=LinuxBtnKind::Minimize /> }.into_any()
+                                            }
+                                        } else {
+                                            view! { <Icon kind=IconKind::Minus size=15 /> }.into_any()
+                                        }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        title=move || if maximized.get() { t.get().restore } else { t.get().maximize }
+                                        aria-label=move || if maximized.get() { t.get().restore } else { t.get().maximize }
+                                        on:click=move |_| toggle_maximize.run(())
+                                    >
+                                        {move || {
+                                            let max = maximized.get();
+                                            if is_linux.get() {
+                                                let icons = sys_win_icons.get();
+                                                let uri = if max { icons.restore } else { icons.maximize };
+                                                if let Some(uri) = uri {
+                                                    let mask = format!("url(\"{uri}\")");
+                                                    view! {
+                                                        <span
+                                                            class="sys-win-icon"
+                                                            style:mask-image=mask.clone()
+                                                            style:-webkit-mask-image=mask
+                                                        />
+                                                    }.into_any()
+                                                } else {
+                                                    view! { <LinuxWindowIcon kind=if max { LinuxBtnKind::Restore } else { LinuxBtnKind::Maximize } /> }.into_any()
+                                                }
+                                            } else if max {
+                                                view! { <Icon kind=IconKind::Minimize2 size=13 /> }.into_any()
+                                            } else {
+                                                view! { <Icon kind=IconKind::Maximize2 size=13 /> }.into_any()
+                                            }
+                                        }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="close-button"
+                                        title=move || t.get().close
+                                        aria-label=move || t.get().close
+                                        on:click=move |_| spawn_local(async { let _ = tauri::window_close().await; })
+                                    >
+                                        {move || if is_linux.get() {
+                                            if let Some(uri) = sys_win_icons.get().close {
+                                                let mask = format!("url(\"{uri}\")");
+                                                view! {
+                                                    <span
+                                                        class="sys-win-icon"
+                                                        style:mask-image=mask.clone()
+                                                        style:-webkit-mask-image=mask
+                                                    />
+                                                }.into_any()
+                                            } else {
+                                                view! { <LinuxWindowIcon kind=LinuxBtnKind::Close /> }.into_any()
+                                            }
+                                        } else {
+                                            view! { <Icon kind=IconKind::X size=16 /> }.into_any()
+                                        }}
+                                    </button>
+                                </div>
+                            </Show>
+                        </div>
+                    </header>
+
+                    <div class="workspace-body">
+                        <main node_ref=main_pane_ref class=move || format!("main-pane page-{}", page.get().css_name())>
+                        <div class="page-heading" data-tauri-drag-region="">
+                            <div data-tauri-drag-region="">
+                                <h1 data-tauri-drag-region="">{move || page.get().label(t.get())}</h1>
+                                <p data-tauri-drag-region="">{move || t.get().header_subtitle}</p>
+                            </div>
+                        </div>
 
                     <Show when=move || !backend_error.get().is_empty()>
                         <div class="error-banner">
@@ -1258,10 +1458,10 @@ pub fn App() -> impl IntoView {
 
                 <Show when=move || inspector_open.get()>
                     <aside class=move || if selected.get().is_some() { "inspector has-selection" } else { "inspector" }>
-                        <div class="inspector-heading">
-                            <div>
-                                <span class="eyebrow">{move || t.get().inspector_eyebrow}</span>
-                                <h2>{move || t.get().inspector_title}</h2>
+                        <div class="inspector-heading" data-tauri-drag-region="">
+                            <div data-tauri-drag-region="">
+                                <span class="eyebrow" data-tauri-drag-region="">{move || t.get().inspector_eyebrow}</span>
+                                <h2 data-tauri-drag-region="">{move || t.get().inspector_title}</h2>
                             </div>
                             <button
                                 type="button"
@@ -1366,15 +1566,6 @@ pub fn App() -> impl IntoView {
                             }
                             None => view! {
                                 <div class="inspector-empty">
-                                    <div class="inspector-reticle" aria-hidden="true">
-                                        <span class=move || if snapshot.get().map(|s| s.monitoring).unwrap_or(false) { "reticle-sweep is-live" } else { "reticle-sweep" } />
-                                        <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
-                                            <circle cx="18" cy="18" r="14" stroke="currentColor" stroke-opacity="0.22" stroke-width="1" />
-                                            <circle cx="18" cy="18" r="8.5" stroke="currentColor" stroke-opacity="0.34" stroke-width="1" stroke-dasharray="2.5 2.5" />
-                                            <path d="M18 2.5V6.5M18 29.5V33.5M2.5 18H6.5M29.5 18H33.5" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" stroke-linecap="round" />
-                                            <circle cx="18" cy="18" r="2.6" fill="var(--radar-accent, #5B9BFF)" />
-                                        </svg>
-                                    </div>
                                     <strong>{move || t.get().empty_title}</strong>
                                     <p>{move || t.get().empty_body}</p>
                                     <div class="inspector-summary">
@@ -1392,6 +1583,8 @@ pub fn App() -> impl IntoView {
                         }}
                     </aside>
                 </Show>
+                    </div>
+                </div>
             </div>
 
             <Show when=move || !toast.get().is_empty()>
@@ -1586,9 +1779,23 @@ fn ConnectionSection(
     is_macos: Signal<bool>,
 ) -> impl IntoView {
     let pills_ref = NodeRef::<html::Div>::new();
+    let slider_ref = NodeRef::<html::Span>::new();
     let table_scroll_ref = NodeRef::<html::Div>::new();
     let (table_scrolling, set_table_scrolling) = signal(false);
     let (slider_rect, set_slider_rect) = signal((0i32, 0i32, 0i32, 0i32, false));
+    let (filter_dragging, set_filter_dragging) = signal(false);
+    let (filter_drag_item, set_filter_drag_item) = signal(Option::<Filter>::None);
+    // (pointer_down, is_drag_started, rect_left, start_x, last_x, min_x, max_right, buttons)
+    let filter_drag_meta = StoredValue::new_local((
+        false,
+        false,
+        0.0f64,
+        0.0f64,
+        0.0f64,
+        0.0f64,
+        0.0f64,
+        Vec::<(f64, f64, f64, f64, Filter)>::new(),
+    ));
 
     use_smooth_scroll(table_scroll_ref, is_macos, Some(set_table_scrolling));
 
@@ -1609,13 +1816,21 @@ fn ConnectionSection(
         if let Ok(Some(el)) = container.query_selector("button.selected")
             && let Ok(btn) = el.dyn_into::<web_sys::HtmlElement>()
         {
-            set_slider_rect.set((
+            let (lx, ly, lw, lh) = (
                 btn.offset_left(),
                 btn.offset_top(),
                 btn.offset_width(),
                 btn.offset_height(),
-                true,
-            ));
+            );
+            set_slider_rect.set((lx, ly, lw, lh, true));
+            if !filter_dragging.get_untracked()
+                && let Some(slider) = slider_ref.get_untracked()
+            {
+                let s = web_sys::HtmlElement::style(&slider);
+                let _ = s.set_property("width", &format!("{lw}px"));
+                let _ = s.set_property("height", &format!("{lh}px"));
+                let _ = s.set_property("transform", &format!("translate3d({lx}px, {ly}px, 0)"));
+            }
         }
     };
 
@@ -1677,9 +1892,158 @@ fn ConnectionSection(
                     <Icon kind=IconKind::Layers size=18 />
                     <h2>{move || t.get().table_title}</h2>
                 </div>
-                <div class="filter-pills" node_ref=pills_ref>
+                <div
+                    class=move || if filter_dragging.get() { "filter-pills is-jelly-dragging" } else { "filter-pills" }
+                    node_ref=pills_ref
+                    on:pointerdown=move |ev: web_sys::PointerEvent| {
+                        if ev.button() != 0 {
+                            return;
+                        }
+                        let Some(container) = pills_ref.get_untracked() else {
+                            return;
+                        };
+                        let mut buttons = Vec::new();
+                        if let Ok(list) = container.query_selector_all("button") {
+                            for (idx, item) in Filter::ALL_ITEMS.iter().copied().enumerate() {
+                                if let Some(node) = list.item(idx as u32)
+                                    && let Ok(btn) = node.dyn_into::<web_sys::HtmlElement>()
+                                {
+                                    buttons.push((
+                                        btn.offset_left() as f64,
+                                        btn.offset_top() as f64,
+                                        btn.offset_width() as f64,
+                                        btn.offset_height() as f64,
+                                        item,
+                                    ));
+                                }
+                            }
+                        }
+                        if buttons.is_empty() {
+                            return;
+                        }
+                        let rect_left = container.get_bounding_client_rect().left();
+                        let cx = ev.client_x() as f64;
+                        let min_x = buttons.iter().map(|b| b.0).fold(f64::INFINITY, f64::min);
+                        let max_right = buttons.iter().map(|b| b.0 + b.2).fold(f64::NEG_INFINITY, f64::max);
+                        // Do NOT jump or disable transition on pointerdown — wait for >= 6px drag
+                        filter_drag_meta.set_value((true, false, rect_left, cx, cx, min_x, max_right, buttons));
+                    }
+                    on:pointermove=move |ev: web_sys::PointerEvent| {
+                        let (down, started, rect_left, start_x, last_x, min_x, max_right, buttons) =
+                            filter_drag_meta.get_value();
+                        if !down || buttons.is_empty() {
+                            return;
+                        }
+                        let cx = ev.client_x() as f64;
+                        if !started {
+                            if (cx - start_x).abs() < 6.0 {
+                                return;
+                            }
+                            if let Some(container) = pills_ref.get_untracked() {
+                                let _ = container.set_pointer_capture(ev.pointer_id());
+                            }
+                            set_filter_dragging.set(true);
+                        }
+                        let vx = cx - last_x;
+                        let local_x = cx - rect_left;
+                        let nearest = buttons
+                            .iter()
+                            .min_by(|a, b| {
+                                let da = ((a.0 + a.2 * 0.5) - local_x).abs();
+                                let db = ((b.0 + b.2 * 0.5) - local_x).abs();
+                                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                            })
+                            .copied()
+                            .unwrap_or(buttons[0]);
+                        let px = rubber_band(local_x - nearest.2 * 0.5, min_x, (max_right - nearest.2).max(min_x));
+                        filter_drag_meta.set_value((true, true, rect_left, start_x, cx, min_x, max_right, buttons));
+                        if filter_drag_item.get_untracked() != Some(nearest.4) {
+                            set_filter_drag_item.set(Some(nearest.4));
+                        }
+                        if let Some(slider) = slider_ref.get_untracked() {
+                            let sx = 1.07 + (vx.abs() * 0.008).min(0.16);
+                            let sy = 0.94 - (vx.abs() * 0.004).min(0.06);
+                            let s = web_sys::HtmlElement::style(&slider);
+                            let _ = s.set_property("width", &format!("{:.1}px", nearest.2));
+                            let _ = s.set_property(
+                                "transform",
+                                &format!("translate3d({px:.2}px, {:.2}px, 0) scale({sx:.3}, {sy:.3})", nearest.1),
+                            );
+                        }
+                    }
+                    on:pointerup=move |ev: web_sys::PointerEvent| {
+                        let (down, started, rect_left, _, _, _, _, buttons) = filter_drag_meta.get_value();
+                        if !down {
+                            return;
+                        }
+                        filter_drag_meta.set_value((false, false, 0.0, 0.0, 0.0, 0.0, 0.0, Vec::new()));
+                        let mut target_btn = None;
+                        if !buttons.is_empty() {
+                            let local_x = ev.client_x() as f64 - rect_left;
+                            if let Some(&nearest) = buttons.iter().min_by(|a, b| {
+                                let da = ((a.0 + a.2 * 0.5) - local_x).abs();
+                                let db = ((b.0 + b.2 * 0.5) - local_x).abs();
+                                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                            }) {
+                                target_btn = Some(nearest);
+                                set_filter.set(nearest.4);
+                            }
+                        }
+                        if started {
+                            if let Some(container) = pills_ref.get_untracked() {
+                                let _ = container.release_pointer_capture(ev.pointer_id());
+                            }
+                            set_filter_drag_item.set(None);
+                            set_filter_dragging.set(false);
+                            let target = target_btn
+                                .map(|b| (b.0 as i32, b.1 as i32, b.2 as i32, b.3 as i32))
+                                .unwrap_or_else(|| {
+                                    let r = slider_rect.get_untracked();
+                                    (r.0, r.1, r.2, r.3)
+                                });
+                            set_slider_rect.set((target.0, target.1, target.2, target.3, true));
+                            spawn_local(async move {
+                                TimeoutFuture::new(16).await;
+                                if !filter_dragging.get_untracked()
+                                    && let Some(slider) = slider_ref.get_untracked()
+                                {
+                                    let s = web_sys::HtmlElement::style(&slider);
+                                    let _ = s.set_property("width", &format!("{}px", target.2));
+                                    let _ = s.set_property("height", &format!("{}px", target.3));
+                                    let _ = s.set_property(
+                                        "transform",
+                                        &format!("translate3d({}px, {}px, 0)", target.0, target.1),
+                                    );
+                                }
+                            });
+                        }
+                    }
+                    on:pointercancel=move |ev: web_sys::PointerEvent| {
+                        let (_, started, _, _, _, _, _, _) = filter_drag_meta.get_value();
+                        if started && let Some(container) = pills_ref.get_untracked() {
+                            let _ = container.release_pointer_capture(ev.pointer_id());
+                        }
+                        filter_drag_meta.set_value((false, false, 0.0, 0.0, 0.0, 0.0, 0.0, Vec::new()));
+                        set_filter_drag_item.set(None);
+                        set_filter_dragging.set(false);
+                        if let Some(slider) = slider_ref.get_untracked() {
+                            let r = slider_rect.get_untracked();
+                            let s = web_sys::HtmlElement::style(&slider);
+                            let _ = s.set_property("width", &format!("{}px", r.2));
+                            let _ = s.set_property("transform", &format!("translate3d({}px, {}px, 0)", r.0, r.1));
+                        }
+                    }
+                >
                     <span
-                        class=move || if slider_rect.get().4 { "filter-pill-slider ready" } else { "filter-pill-slider" }
+                        node_ref=slider_ref
+                        class=move || {
+                            match (slider_rect.get().4, filter_dragging.get()) {
+                                (true, true) => "filter-pill-slider ready is-jelly",
+                                (true, false) => "filter-pill-slider ready",
+                                (false, true) => "filter-pill-slider is-jelly",
+                                (false, false) => "filter-pill-slider",
+                            }
+                        }
                         aria-hidden="true"
                         style:width=move || format!("{}px", slider_rect.get().2)
                         style:height=move || format!("{}px", slider_rect.get().3)
@@ -1689,8 +2053,18 @@ fn ConnectionSection(
                         view! {
                             <button
                                 type="button"
-                                class=move || if filter.get() == item { "selected" } else { "" }
-                                on:click=move |_| set_filter.set(item)
+                                class=move || {
+                                    let sel = match filter_drag_item.get() {
+                                        Some(di) => di == item,
+                                        None => filter.get() == item,
+                                    };
+                                    if sel { "selected" } else { "" }
+                                }
+                                on:click=move |ev: web_sys::MouseEvent| {
+                                    if ev.detail() == 0 {
+                                        set_filter.set(item);
+                                    }
+                                }
                             >
                                 {move || t.get().filter_label(item)}
                             </button>
@@ -2298,9 +2672,32 @@ fn SegmentedSwitch(
     #[prop(into)] label: Signal<&'static str>,
     on_toggle: Callback<()>,
 ) -> impl IntoView {
+    let track_ref = NodeRef::<html::Div>::new();
+    let thumb_ref = NodeRef::<html::Span>::new();
+    let (dragging, set_dragging) = signal(false);
+    // (pointer_down, is_drag_started, rect_left, rect_width, half, start_x, last_x, rtl)
+    let drag_meta = StoredValue::new_local((false, false, 0.0f64, 0.0f64, 60.0f64, 0.0f64, 0.0f64, false));
+
+    let is_rtl = || {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+            .and_then(|el| el.get_attribute("dir"))
+            .as_deref()
+            == Some("rtl")
+    };
+
     view! {
         <div
-            class=move || if checked.get() { "segmented-control is-on" } else { "segmented-control" }
+            node_ref=track_ref
+            class=move || {
+                match (checked.get(), dragging.get()) {
+                    (true, true) => "segmented-control is-on is-jelly-dragging",
+                    (true, false) => "segmented-control is-on",
+                    (false, true) => "segmented-control is-jelly-dragging",
+                    (false, false) => "segmented-control",
+                }
+            }
             role="switch"
             aria-checked=move || if checked.get() { "true" } else { "false" }
             aria-label=move || label.get()
@@ -2311,17 +2708,110 @@ fn SegmentedSwitch(
                     on_toggle.run(());
                 }
             }
+            on:pointerdown=move |ev: web_sys::PointerEvent| {
+                if ev.button() != 0 {
+                    return;
+                }
+                let Some(el) = track_ref.get_untracked() else {
+                    return;
+                };
+                let rect = el.get_bounding_client_rect();
+                let rect_left = rect.left();
+                let rect_w = rect.width().max(1.0);
+                let half = (rect_w - 6.0).max(1.0) * 0.5;
+                let rtl = is_rtl();
+                let cx = ev.client_x() as f64;
+                // Wait for >= 6px drag movement before entering jelly drag mode so clicks glide smoothly!
+                drag_meta.set_value((true, false, rect_left, rect_w, half, cx, cx, rtl));
+            }
+            on:pointermove=move |ev: web_sys::PointerEvent| {
+                let (down, started, rect_left, rect_w, half, start_x, last_x, rtl) =
+                    drag_meta.get_value();
+                if !down {
+                    return;
+                }
+                let cx = ev.client_x() as f64;
+                if !started {
+                    if (cx - start_x).abs() < 6.0 {
+                        return;
+                    }
+                    if let Some(el) = track_ref.get_untracked() {
+                        let _ = el.set_pointer_capture(ev.pointer_id());
+                    }
+                    set_dragging.set(true);
+                }
+                let vx = cx - last_x;
+                let local_x = cx - rect_left;
+                let pos = if rtl {
+                    rubber_band(local_x - rect_w + half * 0.5, -half, 0.0)
+                } else {
+                    rubber_band(local_x - 3.0 - half * 0.5, 0.0, half)
+                };
+                drag_meta.set_value((true, true, rect_left, rect_w, half, start_x, cx, rtl));
+                if let Some(thumb) = thumb_ref.get_untracked() {
+                    let sx = 1.09 + (vx.abs() * 0.009).min(0.18);
+                    let sy = 0.92 - (vx.abs() * 0.004).min(0.06);
+                    let _ = web_sys::HtmlElement::style(&thumb).set_property(
+                        "transform",
+                        &format!("translate3d({pos:.2}px, 0, 0) scale({sx:.3}, {sy:.3})"),
+                    );
+                }
+            }
+            on:pointerup=move |ev: web_sys::PointerEvent| {
+                let (down, started, rect_left, rect_w, half, _, _, rtl) =
+                    drag_meta.get_value();
+                if !down {
+                    return;
+                }
+                drag_meta.set_value((false, false, 0.0, 0.0, half, 0.0, 0.0, rtl));
+
+                let rel = ev.client_x() as f64 - rect_left;
+                let want_on = if rtl {
+                    rel < rect_w * 0.5
+                } else {
+                    rel >= rect_w * 0.5
+                };
+
+                if started {
+                    if let Some(el) = track_ref.get_untracked() {
+                        let _ = el.release_pointer_capture(ev.pointer_id());
+                    }
+                    set_dragging.set(false);
+                    spawn_local(async move {
+                        TimeoutFuture::new(16).await;
+                        if !dragging.get_untracked()
+                            && let Some(thumb) = thumb_ref.get_untracked()
+                        {
+                            let _ = web_sys::HtmlElement::style(&thumb).remove_property("transform");
+                        }
+                    });
+                }
+
+                if want_on != checked.get_untracked() {
+                    on_toggle.run(());
+                }
+            }
+            on:pointercancel=move |ev: web_sys::PointerEvent| {
+                let (_, started, _, _, _, _, _, _) = drag_meta.get_value();
+                if started && let Some(el) = track_ref.get_untracked() {
+                    let _ = el.release_pointer_capture(ev.pointer_id());
+                }
+                if let Some(thumb) = thumb_ref.get_untracked() {
+                    let _ = web_sys::HtmlElement::style(&thumb).remove_property("transform");
+                }
+                drag_meta.set_value((false, false, 0.0, 0.0, 60.0, 0.0, 0.0, false));
+                set_dragging.set(false);
+            }
         >
-            <span class="segmented-thumb" aria-hidden="true" />
+            <span
+                node_ref=thumb_ref
+                class=move || if dragging.get() { "segmented-thumb is-jelly" } else { "segmented-thumb" }
+                aria-hidden="true"
+            />
             <button
                 type="button"
                 tabindex="-1"
                 class=move || if !checked.get() { "active" } else { "" }
-                on:click=move |_| {
-                    if checked.get_untracked() {
-                        on_toggle.run(());
-                    }
-                }
             >
                 {move || off_label.get()}
             </button>
@@ -2329,11 +2819,6 @@ fn SegmentedSwitch(
                 type="button"
                 tabindex="-1"
                 class=move || if checked.get() { "active" } else { "" }
-                on:click=move |_| {
-                    if !checked.get_untracked() {
-                        on_toggle.run(());
-                    }
-                }
             >
                 {move || on_label.get()}
             </button>

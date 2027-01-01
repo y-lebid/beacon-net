@@ -85,6 +85,14 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct SystemWindowIcons {
+    pub minimize: Option<String>,
+    pub maximize: Option<String>,
+    pub restore: Option<String>,
+    pub close: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct DevTelemetry {
     pub app_pid: u32,
@@ -185,6 +193,10 @@ pub async fn invoke_unit<A: Serialize>(cmd: &str, args: &A) -> Result<(), String
 
 pub async fn get_platform() -> Result<String, String> {
     invoke_no_args("get_platform").await
+}
+
+pub async fn get_system_window_icons() -> Result<SystemWindowIcons, String> {
+    invoke_no_args("get_system_window_icons").await
 }
 
 pub async fn get_window_state() -> Result<WindowState, String> {

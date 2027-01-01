@@ -102,14 +102,19 @@
   --standby: var(--text-secondary);
   --mono: var(--font-mono);
 
-  /* LIQUID GLASS CONTROLS */
-  --glass-track: rgba(255, 255, 255, 0.035);
-  --glass-track-border: rgba(255, 255, 255, 0.095);
-  --glass-pill: rgba(255, 255, 255, 0.085);
-  --glass-pill-hover: rgba(255, 255, 255, 0.13);
-  --glass-pill-border: rgba(255, 255, 255, 0.155);
-  --glass-highlight: rgba(255, 255, 255, 0.17);
-  --glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
+  /* LIQUID GLASS CONTROLS & APPLE MOTION */
+  --spring-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-bounce: cubic-bezier(0.34, 1.48, 0.64, 1);
+  --spring-snap: cubic-bezier(0.32, 1.28, 0.52, 1);
+  --glass-track: rgba(255, 255, 255, 0.038);
+  --glass-track-border: rgba(255, 255, 255, 0.1);
+  --glass-pill: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.065) 55%, rgba(255, 255, 255, 0.095) 100%);
+  --glass-pill-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.185) 0%, rgba(255, 255, 255, 0.095) 55%, rgba(255, 255, 255, 0.135) 100%);
+  --glass-pill-border: rgba(255, 255, 255, 0.18);
+  --glass-highlight: rgba(255, 255, 255, 0.28);
+  --glass-rim-bottom: rgba(255, 255, 255, 0.07);
+  --glass-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.48);
+  --glass-refraction: inset 0 1px 0.5px var(--glass-highlight), inset 0 -1px 0.5px var(--glass-rim-bottom), var(--glass-shadow);
 
   color-scheme: dark;
   font-family: var(--font-ui);
@@ -911,7 +916,7 @@ button { color: inherit; }
 }
 .segmented-control.is-on .segmented-thumb {
   transform: translateX(100%);
-  background: color-mix(in srgb, var(--status-info) 22%, var(--glass-pill));
+  background: color-mix(in srgb, var(--status-info) 24%, rgba(255, 255, 255, 0.12));
   border-color: color-mix(in srgb, var(--status-info) 46%, var(--glass-pill-border));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--status-info) 40%, #ffffff 35%), var(--glass-shadow);
 }
@@ -972,13 +977,14 @@ button { color: inherit; }
   --radar-accent: #7DD3FC;
   --radar-accent-soft: #BAE6FD;
   --chart-fill: #9AD7FF;
-  --glass-track: rgba(125, 211, 252, 0.06);
-  --glass-track-border: rgba(147, 216, 255, 0.22);
-  --glass-pill: rgba(147, 216, 255, 0.16);
-  --glass-pill-hover: rgba(147, 216, 255, 0.24);
-  --glass-pill-border: rgba(186, 230, 255, 0.34);
-  --glass-highlight: rgba(235, 249, 255, 0.32);
-  --glass-shadow: 0 2px 12px rgba(2, 10, 22, 0.48);
+  --glass-track: rgba(125, 211, 252, 0.065);
+  --glass-track-border: rgba(147, 216, 255, 0.24);
+  --glass-pill: linear-gradient(180deg, rgba(186, 230, 255, 0.24) 0%, rgba(125, 211, 252, 0.12) 55%, rgba(147, 216, 255, 0.18) 100%);
+  --glass-pill-hover: linear-gradient(180deg, rgba(210, 240, 255, 0.32) 0%, rgba(147, 216, 255, 0.18) 55%, rgba(186, 230, 255, 0.24) 100%);
+  --glass-pill-border: rgba(186, 230, 255, 0.38);
+  --glass-highlight: rgba(235, 249, 255, 0.44);
+  --glass-rim-bottom: rgba(125, 211, 252, 0.14);
+  --glass-shadow: 0 4px 16px rgba(2, 10, 22, 0.52), 0 1px 2px rgba(2, 10, 22, 0.6);
   border-color: rgba(125, 211, 252, 0.45);
   background: radial-gradient(circle at 78% 12%, #133457 0%, #071320 68%);
 }
@@ -1559,4 +1565,2233 @@ html[dir="rtl"] .filter-pill-slider {
   .dev-cards-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ==========================================================================
+   APPLE TACTILE 3D DEPTH, SPRING MOTION & LIQUID GLASS POLISH
+   Preserves Beacon's signature Studio Dark & Winter visual identity while
+   adding sculptural buttons, elastic switches, specular glass, and macOS
+   Liquid Glass vibrancy.
+   ========================================================================== */
+
+/* 1. Sculptural 3D Buttons with Specular Rim, Sheen Sweep & Spring Press */
+.button-primary,
+.button-secondary,
+.language-trigger,
+.live-toggle,
+.trust-chip {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.button-primary::before,
+.button-secondary::before,
+.language-trigger::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.18) 48%,
+    rgba(255, 255, 255, 0.04) 60%,
+    transparent 78%
+  );
+  transform: translateX(-125%);
+  transition: transform 0.58s var(--spring-fluid);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.button-primary:hover::before,
+.button-secondary:hover::before,
+.language-trigger:hover::before {
+  transform: translateX(125%);
+}
+
+.button-primary > *,
+.button-secondary > *,
+.language-trigger > * {
+  position: relative;
+  z-index: 1;
+}
+
+.button-primary {
+  transition:
+    transform 0.28s var(--spring-bounce),
+    box-shadow 0.22s var(--spring-fluid),
+    border-color 0.2s ease,
+    filter 0.2s ease;
+}
+
+.window-shell:not(.winter-mode) .button-primary {
+  border-color: rgba(165, 208, 255, 0.5);
+  background: linear-gradient(180deg, #6EA5FF 0%, #4683FA 52%, #2F68E2 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
+    inset 0 -1.5px 1px rgba(13, 39, 112, 0.45),
+    0 6px 18px rgba(59, 120, 246, 0.36),
+    0 2px 4px rgba(0, 0, 0, 0.42);
+}
+
+.window-shell:not(.winter-mode) .button-primary:hover {
+  transform: translateY(-1.5px);
+  border-color: rgba(191, 219, 254, 0.68);
+  background: linear-gradient(180deg, #7BB0FF 0%, #528DFF 52%, #3972EC 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.64),
+    inset 0 -1.5px 1px rgba(13, 39, 112, 0.4),
+    0 10px 24px rgba(59, 120, 246, 0.46),
+    0 3px 6px rgba(0, 0, 0, 0.45);
+}
+
+.window-shell:not(.winter-mode) .button-primary:active {
+  transform: translateY(1px) scale(0.96);
+  box-shadow:
+    inset 0 1px 2px rgba(10, 25, 74, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px rgba(59, 120, 246, 0.28);
+}
+
+.window-shell.winter-mode .button-primary {
+  background: linear-gradient(180deg, #FFFFFF 0%, #DCEEFF 55%, #C1E2FF 100%);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0.5px #FFFFFF,
+    inset 0 -1.5px 1px rgba(56, 132, 198, 0.34),
+    0 6px 18px rgba(125, 211, 252, 0.28),
+    0 2px 5px rgba(2, 10, 22, 0.5);
+}
+
+.window-shell.winter-mode .button-primary:hover {
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 1px 0.5px #FFFFFF,
+    inset 0 -1.5px 1px rgba(56, 132, 198, 0.28),
+    0 10px 24px rgba(125, 211, 252, 0.38),
+    0 3px 7px rgba(2, 10, 22, 0.55);
+}
+
+.window-shell.winter-mode .button-primary:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.button-secondary,
+.language-trigger {
+  background: var(--glass-pill);
+  border-color: var(--glass-pill-border);
+  box-shadow:
+    inset 0 1px 0.5px var(--glass-highlight),
+    inset 0 -1.5px 1px rgba(0, 0, 0, 0.32),
+    0 4px 12px rgba(0, 0, 0, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.45);
+  transition:
+    transform 0.28s var(--spring-bounce),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.22s var(--spring-fluid),
+    color 0.18s ease;
+}
+
+.button-secondary:hover,
+.language-trigger:hover,
+.language-trigger.open {
+  transform: translateY(-1px);
+  background: var(--glass-pill-hover);
+  border-color: color-mix(in srgb, var(--glass-pill-border), #FFFFFF 22%);
+  box-shadow:
+    inset 0 1px 0.5px color-mix(in srgb, var(--glass-highlight), #FFFFFF 22%),
+    inset 0 -1.5px 1px rgba(0, 0, 0, 0.28),
+    0 7px 18px rgba(0, 0, 0, 0.42),
+    0 2px 4px rgba(0, 0, 0, 0.48);
+}
+
+.button-secondary:active,
+.language-trigger:active {
+  transform: translateY(1px) scale(0.96);
+  box-shadow:
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 4px rgba(0, 0, 0, 0.32);
+}
+
+/* Tactile Header Capsules & Icon Buttons */
+.live-toggle,
+.engine-pill {
+  background: var(--glass-pill);
+  border-color: var(--glass-pill-border);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.2),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.28),
+    0 3px 10px rgba(0, 0, 0, 0.32);
+  transition:
+    transform 0.28s var(--spring-bounce),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+.window-shell:not(.winter-mode) .live-toggle.is-live,
+.window-shell:not(.winter-mode) .engine-pill.online {
+  background: linear-gradient(
+    180deg,
+    rgba(52, 211, 153, 0.18) 0%,
+    rgba(52, 211, 153, 0.08) 55%,
+    rgba(52, 211, 153, 0.12) 100%
+  );
+  border-color: rgba(52, 211, 153, 0.34);
+  box-shadow:
+    inset 0 1px 0.5px rgba(167, 243, 208, 0.34),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.32),
+    0 3px 12px rgba(16, 185, 129, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.window-shell:not(.winter-mode) .live-toggle.is-paused {
+  background: linear-gradient(
+    180deg,
+    rgba(251, 191, 36, 0.18) 0%,
+    rgba(251, 191, 36, 0.08) 55%,
+    rgba(251, 191, 36, 0.12) 100%
+  );
+  border-color: rgba(251, 191, 36, 0.34);
+  box-shadow:
+    inset 0 1px 0.5px rgba(254, 243, 199, 0.3),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.32),
+    0 3px 12px rgba(245, 158, 11, 0.14);
+}
+
+.live-toggle:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.09);
+}
+
+.live-toggle:active {
+  transform: translateY(0.5px) scale(0.95);
+}
+
+.icon-button {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition:
+    transform 0.26s var(--spring-bounce),
+    background 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.2s ease,
+    color 0.16s ease;
+}
+
+.icon-button:hover {
+  background: var(--glass-pill);
+  border-color: var(--glass-track-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.icon-button:active {
+  transform: scale(0.91);
+}
+
+.panel-toggle.active,
+.fullscreen-toggle.active {
+  border-color: var(--glass-pill-border);
+  background: var(--glass-pill);
+  box-shadow:
+    inset 0 1px 0.5px var(--glass-highlight),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.26),
+    0 2px 8px rgba(0, 0, 0, 0.34);
+}
+
+.window-shell.is-linux .window-actions button {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.32);
+  transition: transform 0.24s var(--spring-bounce), background 0.16s ease, color 0.16s ease;
+}
+
+.window-shell.is-linux .window-actions button:hover {
+  transform: scale(1.06);
+}
+
+.window-shell.is-linux .window-actions button:active {
+  transform: scale(0.91);
+}
+
+/* Tactile Trust Chips & Dimensional Signal Badges */
+.trust-chip {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 2px 6px rgba(0, 0, 0, 0.26);
+  transition:
+    transform 0.26s var(--spring-bounce),
+    color 0.16s ease,
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.2s ease;
+}
+
+.trust-chip:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 12px rgba(52, 211, 153, 0.22),
+    0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.trust-chip.trusted:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 10px rgba(0, 0, 0, 0.34);
+}
+
+.trust-chip:active {
+  transform: scale(0.92);
+}
+
+.signal-badge {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 4px rgba(0, 0, 0, 0.24);
+}
+
+/* 2. Alive Spring Switches & Elastic Liquid Glass Capsules */
+.segmented-control {
+  height: 36px;
+  padding: 3px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.28) 0%, rgba(255, 255, 255, 0.03) 100%);
+  border: 1px solid var(--glass-track-border);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.48),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.segmented-control:hover {
+  border-color: color-mix(in srgb, var(--glass-track-border), #FFFFFF 12%);
+}
+
+.segmented-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.08) 52%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    inset 0 -1.5px 1px rgba(0, 0, 0, 0.26),
+    0 4px 12px rgba(0, 0, 0, 0.42),
+    0 1px 2px rgba(0, 0, 0, 0.5);
+  transition:
+    transform 0.42s var(--spring-bounce),
+    background 0.26s ease,
+    border-color 0.26s ease,
+    box-shadow 0.26s ease;
+  will-change: transform;
+}
+
+/* Liquid Glass jelly-pill elasticity on press */
+.segmented-control:active .segmented-thumb {
+  transform: scaleX(1.07) scaleY(0.92);
+}
+
+.segmented-control.is-on:active .segmented-thumb {
+  transform: translateX(100%) scaleX(1.07) scaleY(0.92);
+}
+
+html[dir="rtl"] .segmented-control.is-on:active .segmented-thumb {
+  transform: translateX(-100%) scaleX(1.07) scaleY(0.92);
+}
+
+.window-shell:not(.winter-mode) .segmented-control.is-on .segmented-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(110, 165, 255, 0.52) 0%,
+    rgba(59, 120, 246, 0.34) 55%,
+    rgba(75, 137, 255, 0.42) 100%
+  );
+  border-color: rgba(165, 208, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.58),
+    inset 0 -1.5px 1px rgba(15, 39, 108, 0.36),
+    0 4px 16px rgba(59, 120, 246, 0.42),
+    0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.window-shell.winter-mode .segmented-control.is-on .segmented-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(186, 230, 255, 0.44) 0%,
+    rgba(125, 211, 252, 0.24) 55%,
+    rgba(147, 216, 255, 0.34) 100%
+  );
+  border-color: rgba(224, 244, 255, 0.65);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.62),
+    0 4px 16px rgba(125, 211, 252, 0.34);
+}
+
+.segmented-control button {
+  transition: color 0.2s ease, transform 0.22s var(--spring-bounce);
+}
+
+.segmented-control button:active {
+  transform: scale(0.95);
+}
+
+/* Filter Pill Bar — Floating Liquid Glass Lens */
+.filter-pills {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.26) 0%, rgba(255, 255, 255, 0.025) 100%);
+  box-shadow:
+    inset 0 1.5px 4px rgba(0, 0, 0, 0.44),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.filter-pill-slider {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.19) 0%,
+    rgba(255, 255, 255, 0.075) 54%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.28),
+    0 4px 12px rgba(0, 0, 0, 0.42);
+  transition:
+    transform 0.38s var(--spring-snap),
+    width 0.36s var(--spring-snap),
+    height 0.3s var(--spring-fluid),
+    opacity 0.18s ease;
+}
+
+.filter-pills button {
+  transition: color 0.18s ease, transform 0.24s var(--spring-bounce);
+}
+
+.filter-pills button:active {
+  transform: scale(0.93);
+}
+
+/* Sidebar Active Liquid Glass Capsule & Alive Icons */
+.nav-active-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.155) 0%,
+    rgba(255, 255, 255, 0.065) 55%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.21);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.3),
+    0 5px 16px rgba(0, 0, 0, 0.42);
+  transition:
+    transform 0.4s var(--spring-snap),
+    width 0.24s var(--spring-fluid),
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.nav-item {
+  transition:
+    color 0.18s ease,
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.26s var(--spring-bounce);
+}
+
+.nav-item svg {
+  transition: transform 0.3s var(--spring-bounce), color 0.18s ease;
+}
+
+.nav-item:hover:not(.active) svg {
+  transform: scale(1.1);
+}
+
+.nav-item.active svg {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--radar-accent), transparent 55%));
+}
+
+.nav-item:active {
+  transform: scale(0.97);
+}
+
+/* 3. Global Search — Frosted Liquid Glass Lens + Tactile Keycap */
+.global-search {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 33, 44, 0.82) 0%,
+    rgba(20, 22, 30, 0.88) 100%
+  );
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.32),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+  transition:
+    border-color 0.22s ease,
+    background 0.22s ease,
+    box-shadow 0.24s var(--spring-fluid),
+    transform 0.26s var(--spring-bounce);
+}
+
+.global-search:focus-within {
+  border-color: rgba(147, 197, 253, 0.42);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    0 0 0 3px rgba(91, 155, 255, 0.16),
+    0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.global-search kbd {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.06) 100%);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1.5px 0 rgba(0, 0, 0, 0.55);
+}
+
+/* 4. Elevated Card Depth, Specular Top Rim & Living Glow */
+.window-shell:not(.winter-mode) .metric-card {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.13),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.32),
+    0 6px 18px rgba(0, 0, 0, 0.32);
+  transition:
+    transform 0.32s var(--spring-bounce),
+    border-color 0.22s ease,
+    box-shadow 0.28s var(--spring-fluid);
+}
+
+.window-shell:not(.winter-mode) .metric-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at 16% 0%,
+    color-mix(in srgb, var(--tone, #60A5FA) 16%, transparent) 0%,
+    transparent 62%
+  );
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity 0.26s ease;
+}
+
+.window-shell:not(.winter-mode) .metric-card:hover {
+  transform: translateY(-3px) scale(1.008);
+  border-color: color-mix(in srgb, var(--tone, #60A5FA) 32%, rgba(255, 255, 255, 0.2));
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.3),
+    0 12px 28px rgba(0, 0, 0, 0.44),
+    0 0 20px color-mix(in srgb, var(--tone, #60A5FA) 12%, transparent);
+}
+
+.window-shell:not(.winter-mode) .metric-card:hover::after {
+  opacity: 1;
+}
+
+.window-shell.winter-mode .metric-card {
+  transition:
+    transform 0.32s var(--spring-bounce),
+    border-color 0.22s ease,
+    box-shadow 0.28s var(--spring-fluid);
+}
+
+.window-shell.winter-mode .metric-card:hover {
+  transform: translateY(-3px) scale(1.008);
+}
+
+.window-shell:not(.winter-mode) .panel,
+.window-shell:not(.winter-mode) .connections-panel,
+.window-shell:not(.winter-mode) .page-panel,
+.window-shell:not(.winter-mode) .engine-card {
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.28),
+    0 8px 24px rgba(0, 0, 0, 0.34);
+}
+
+.bar-track {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.bar-track span {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--signal), transparent 48%);
+  transition: width 0.36s var(--spring-fluid);
+}
+
+/* Selected Table Row — Liquid Glass Highlight Strip (zero tr:hover transform for 60fps scroll) */
+.connection-table tbody tr.selected-row {
+  background: linear-gradient(
+    90deg,
+    rgba(91, 155, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    inset 3px 0 0 var(--radar-accent);
+}
+
+/* Inspector Tactile Surfaces */
+.process-icon {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.32),
+    0 5px 14px rgba(0, 0, 0, 0.38);
+}
+
+.summary-tile {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(255, 255, 255, 0.025) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 3px 10px rgba(0, 0, 0, 0.24);
+  transition: transform 0.28s var(--spring-bounce), border-color 0.2s ease, box-shadow 0.24s ease;
+}
+
+.summary-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--glass-pill-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+/* 5. Floating Liquid Glass Overlays (Dynamic Island Toast, Popover, Trust Dialog) */
+.toast {
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--safe) 48%, rgba(255, 255, 255, 0.24));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--safe) 20%, rgba(24, 28, 36, 0.88)) 0%,
+    color-mix(in srgb, var(--safe) 12%, rgba(16, 19, 25, 0.92)) 100%
+  );
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    0 14px 36px rgba(0, 0, 0, 0.54),
+    0 0 22px color-mix(in srgb, var(--safe), transparent 76%);
+  font-size: 11.5px;
+  font-weight: 500;
+  animation: glass-pop-in 0.34s var(--spring-bounce) both;
+}
+
+.language-popover {
+  border-radius: 18px;
+  border-color: rgba(255, 255, 255, 0.22);
+  background: linear-gradient(
+    180deg,
+    rgba(36, 40, 52, 0.86) 0%,
+    rgba(22, 25, 34, 0.9) 100%
+  );
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.06),
+    0 22px 54px rgba(0, 0, 0, 0.65);
+  transform-origin: top right;
+  animation: glass-pop-in 0.26s var(--spring-bounce) both;
+}
+
+html[dir="rtl"] .language-popover {
+  transform-origin: top left;
+}
+
+.language-option {
+  transition:
+    color 0.16s ease,
+    background 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.22s var(--spring-bounce);
+}
+
+.language-option:active {
+  transform: scale(0.97);
+}
+
+.modal-backdrop {
+  background: rgba(8, 10, 14, 0.68);
+  backdrop-filter: blur(10px) saturate(120%);
+  -webkit-backdrop-filter: blur(10px) saturate(120%);
+}
+
+.trust-dialog {
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: linear-gradient(
+    180deg,
+    rgba(32, 35, 46, 0.9) 0%,
+    rgba(20, 22, 29, 0.94) 100%
+  );
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.05),
+    0 28px 90px rgba(0, 0, 0, 0.68);
+  animation: glass-pop-in 0.3s var(--spring-bounce) both;
+}
+
+@keyframes glass-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.window-shell.winter-mode .language-popover,
+.window-shell.winter-mode .trust-dialog {
+  border-color: rgba(186, 230, 255, 0.36);
+  background: linear-gradient(
+    180deg,
+    rgba(20, 48, 78, 0.9) 0%,
+    rgba(10, 26, 46, 0.95) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(235, 249, 255, 0.4),
+    0 24px 64px rgba(2, 10, 22, 0.72);
+}
+
+/* 6. Native Apple macOS Liquid Glass Layer (macOS Tahoe / iOS 26 Optical Depth) */
+.window-shell.is-macos:not(.winter-mode) .sidebar,
+.window-shell.is-macos:not(.winter-mode) .brand-lockup {
+  background: linear-gradient(
+    180deg,
+    rgba(26, 29, 38, 0.72) 0%,
+    rgba(16, 18, 24, 0.78) 100%
+  );
+  backdrop-filter: blur(34px) saturate(195%) brightness(1.06);
+  -webkit-backdrop-filter: blur(34px) saturate(195%) brightness(1.06);
+  border-right-color: rgba(255, 255, 255, 0.13);
+}
+
+.window-shell.is-macos:not(.winter-mode) .inspector,
+.window-shell.is-macos:not(.winter-mode) .titlebar-actions.inspector-open {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 31, 41, 0.74) 0%,
+    rgba(18, 20, 27, 0.8) 100%
+  );
+  backdrop-filter: blur(34px) saturate(195%) brightness(1.06);
+  -webkit-backdrop-filter: blur(34px) saturate(195%) brightness(1.06);
+  border-left-color: rgba(255, 255, 255, 0.13);
+}
+
+.window-shell.is-macos:not(.winter-mode) .metric-card,
+.window-shell.is-macos:not(.winter-mode) .panel,
+.window-shell.is-macos:not(.winter-mode) .engine-card {
+  background: linear-gradient(
+    180deg,
+    rgba(36, 40, 52, 0.68) 0%,
+    rgba(22, 25, 34, 0.78) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(26px) saturate(185%) brightness(1.05);
+  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.05);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.06),
+    0 10px 28px rgba(0, 0, 0, 0.36);
+}
+
+.window-shell.is-macos:not(.winter-mode) .global-search {
+  background: linear-gradient(
+    180deg,
+    rgba(42, 46, 60, 0.64) 0%,
+    rgba(24, 27, 36, 0.72) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(28px) saturate(195%) brightness(1.08);
+  -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.08);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+.window-shell.is-macos:not(.winter-mode) .nav-active-pill,
+.window-shell.is-macos:not(.winter-mode) .filter-pill-slider,
+.window-shell.is-macos:not(.winter-mode) .segmented-thumb {
+  backdrop-filter: blur(18px) saturate(180%) brightness(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(180%) brightness(1.1);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.1),
+    0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.window-shell.is-macos:not(.winter-mode) .connections-panel,
+.window-shell.is-macos:not(.winter-mode) .page-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 31, 41, 0.84) 0%,
+    rgba(20, 22, 30, 0.9) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.2),
+    0 10px 30px rgba(0, 0, 0, 0.38);
+}
+
+/* ==========================================================================
+   TELEGRAM macOS TAHOE — FLOATING LIQUID GLASS ISLANDS (ALL PLATFORMS)
+   Full-bleed Beacon backdrop canvas with detached rounded frosted glass
+   sidebar, floating circular glass action buttons, floating search lens,
+   vibrant blue active pill, and floating Inspector glass island.
+   ========================================================================== */
+
+/* Backdrop anchored to the right side of the main workspace with capped max-width
+   so the mascot (antenna + full head + eyes) stays perfectly framed above the stat cards
+   on compact, 1080p fullscreen, 1440p, and 4K displays */
+.window-backdrop {
+  top: 0;
+  left: auto;
+  right: 0;
+  width: min(calc(100% - 230px), 1160px);
+  height: 390px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000000 14%, #000000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000000 14%, #000000 88%, transparent 100%);
+  transition: width 0.28s var(--spring-fluid), right 0.28s var(--spring-fluid);
+}
+
+.window-shell.sidebar-is-collapsed .window-backdrop {
+  width: min(calc(100% - 56px), 1160px);
+}
+
+.window-shell.is-macos:not(.is-fullscreen).sidebar-is-collapsed .window-backdrop {
+  width: min(calc(100% - 66px), 1160px);
+}
+
+.window-shell.inspector-is-open .window-backdrop {
+  right: 306px;
+  width: min(calc(100% - 536px), 1160px);
+}
+
+.window-shell.sidebar-is-collapsed.inspector-is-open .window-backdrop {
+  width: min(calc(100% - 362px), 1160px);
+}
+
+.window-backdrop::before {
+  display: none;
+}
+
+/* Soft atmospheric edge feather blending smoothly into window background */
+.window-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    radial-gradient(
+      ellipse 70% 68% at 76% 36%,
+      transparent 48%,
+      color-mix(in srgb, var(--bg-primary) 45%, transparent) 82%,
+      var(--bg-primary) 100%
+    ),
+    linear-gradient(180deg, rgba(14, 15, 18, 0.08) 0%, transparent 10%, transparent 72%, var(--bg-primary) 100%);
+}
+
+.window-shell.winter-mode .window-backdrop::after {
+  background:
+    radial-gradient(
+      ellipse 70% 68% at 76% 36%,
+      transparent 48%,
+      rgba(7, 19, 32, 0.45) 82%,
+      #071320 100%
+    ),
+    linear-gradient(180deg, rgba(7, 19, 32, 0.08) 0%, transparent 10%, transparent 72%, #071320 100%);
+}
+
+.window-bg-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 84% 43%;
+  opacity: 0.94;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.86) 68%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.86) 68%, rgba(0, 0, 0, 0) 100%);
+}
+
+/* Outer floating-islands layout container */
+.app-layout {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 10px;
+  gap: 12px;
+}
+
+/* 1. Left Detached Floating Liquid Glass Sidebar Island */
+.sidebar {
+  width: 246px;
+  min-width: 246px;
+  height: 100%;
+  padding: 12px 12px 14px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(
+    180deg,
+    rgba(24, 27, 37, 0.74) 0%,
+    rgba(16, 18, 26, 0.82) 100%
+  );
+  backdrop-filter: blur(18px) saturate(165%) brightness(1.03);
+  -webkit-backdrop-filter: blur(18px) saturate(165%) brightness(1.03);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.25),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.05),
+    0 18px 44px rgba(0, 0, 0, 0.45);
+  transition: width 0.28s var(--spring-fluid), min-width 0.28s var(--spring-fluid), padding 0.24s ease;
+}
+
+.sidebar.collapsed {
+  width: 68px;
+  min-width: 68px;
+  padding: 12px 10px 14px;
+  align-items: center;
+}
+
+.brand-lockup {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 4px 6px 16px;
+  gap: 11px;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  user-select: none;
+}
+
+.brand-lockup.collapsed {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+  padding: 4px 0 14px;
+}
+
+.brand-logo {
+  width: 44px;
+  height: 42px;
+}
+
+.brand-copy b {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+/* macOS traffic lights nest cleanly in top-left inside the floating sidebar card (Telegram Tahoe style) */
+.window-shell.is-macos:not(.is-fullscreen) .brand-lockup {
+  padding: 28px 6px 14px;
+  gap: 10px;
+}
+
+.window-shell.is-macos:not(.is-fullscreen) .brand-lockup.collapsed {
+  width: 100%;
+  min-width: 0;
+  padding: 30px 0 12px;
+}
+
+.window-shell.is-macos:not(.is-fullscreen) .brand-lockup.collapsed .brand-logo {
+  display: block;
+  width: 34px;
+  height: 34px;
+}
+
+.window-shell.is-macos:not(.is-fullscreen) .sidebar.collapsed {
+  width: 78px;
+  min-width: 78px;
+}
+
+/* Vibrant Telegram-style Apple-Blue Active Nav Capsule */
+.nav-active-pill {
+  height: 42px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #569DFF 0%, #2C76F6 100%);
+  border: 1px solid rgba(191, 219, 254, 0.52);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
+    inset 0 -1px 1px rgba(15, 42, 112, 0.34),
+    0 6px 18px rgba(44, 118, 246, 0.44);
+}
+
+.nav-item {
+  border-radius: 14px;
+  padding: 0 13px;
+}
+
+.nav-item:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.nav-item.active,
+.nav-item.active svg {
+  color: #FFFFFF;
+}
+
+.nav-item.active .nav-indicator {
+  background: #FFFFFF !important;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.85) !important;
+}
+
+.sidebar.collapsed .nav-active-pill,
+.sidebar.collapsed .nav-item {
+  width: 44px;
+  border-radius: 14px;
+}
+
+.sidebar.collapsed .nav-active-pill {
+  margin-left: -22px;
+}
+
+/* Recessed inner glass Engine card inside floating sidebar */
+.window-shell:not(.winter-mode) .sidebar .engine-card {
+  border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.025) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.sidebar-footer {
+  margin-top: 10px;
+  padding: 2px 2px 0 8px;
+}
+
+.sidebar.collapsed .sidebar-footer {
+  width: 100%;
+  padding: 0;
+  justify-content: center;
+}
+
+/* 2. Right Workspace Column & Floating Liquid Glass Top Toolbar */
+.workspace-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.titlebar {
+  height: 46px;
+  min-height: 46px;
+  padding: 2px 2px 0;
+  gap: 10px;
+  justify-content: space-between;
+  background: transparent;
+}
+
+.titlebar-center {
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.global-search {
+  height: 40px;
+  flex: 0 1 440px;
+  width: min(440px, 100%);
+  padding: 0 12px 0 15px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(32, 36, 48, 0.72) 0%,
+    rgba(20, 23, 32, 0.78) 100%
+  );
+  backdrop-filter: blur(26px) saturate(185%) brightness(1.05);
+  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.05);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.06),
+    0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.global-search:focus-within {
+  border-color: rgba(147, 197, 253, 0.52);
+  background: linear-gradient(
+    180deg,
+    rgba(38, 43, 58, 0.82) 0%,
+    rgba(24, 28, 38, 0.86) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    0 0 0 3px rgba(86, 157, 255, 0.2),
+    0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+.titlebar-actions {
+  height: auto;
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  gap: 8px;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  overflow: visible !important;
+}
+
+.glass-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Floating Glass Status Pills */
+.live-toggle,
+.engine-pill {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  backdrop-filter: blur(24px) saturate(180%) brightness(1.05);
+  -webkit-backdrop-filter: blur(24px) saturate(180%) brightness(1.05);
+}
+
+/* Floating Circular Liquid Glass Buttons (Telegram Tahoe signature) */
+.icon-button.glass-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(
+    180deg,
+    rgba(38, 42, 56, 0.72) 0%,
+    rgba(22, 25, 34, 0.78) 100%
+  );
+  backdrop-filter: blur(24px) saturate(185%) brightness(1.05);
+  -webkit-backdrop-filter: blur(24px) saturate(185%) brightness(1.05);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.06),
+    0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+.icon-button.glass-circle:hover {
+  transform: translateY(-1px) scale(1.04);
+  border-color: rgba(255, 255, 255, 0.3);
+  background: linear-gradient(
+    180deg,
+    rgba(50, 56, 74, 0.8) 0%,
+    rgba(28, 32, 44, 0.84) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    0 8px 22px rgba(0, 0, 0, 0.44);
+}
+
+.icon-button.glass-circle:active {
+  transform: scale(0.91);
+}
+
+.icon-button.glass-circle.active {
+  color: #FFFFFF;
+  border-color: rgba(147, 197, 253, 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(86, 157, 255, 0.48) 0%,
+    rgba(44, 118, 246, 0.34) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.46),
+    0 6px 18px rgba(44, 118, 246, 0.32);
+}
+
+/* OS-Native Window Controls Customized with Tahoe Liquid Glass */
+/* Windows 11: authentic Fluent caption proportions inside a sleek glass frame */
+.window-actions {
+  height: 36px;
+  padding: 2px;
+  gap: 2px;
+  margin-left: 2px;
+  border-left: 0;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(
+    180deg,
+    rgba(34, 38, 50, 0.64) 0%,
+    rgba(19, 22, 30, 0.74) 100%
+  );
+  backdrop-filter: blur(22px) saturate(175%) brightness(1.04);
+  -webkit-backdrop-filter: blur(22px) saturate(175%) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+    0 6px 16px rgba(0, 0, 0, 0.34);
+}
+
+.window-actions button {
+  width: 36px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: transparent;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.18s ease,
+    transform 0.2s var(--spring-bounce);
+}
+
+.window-actions button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.window-actions button:active {
+  transform: scale(0.94);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.window-actions .close-button:hover {
+  color: #FFFFFF;
+  background: linear-gradient(180deg, #F04248 0%, #D9202B 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 12px rgba(232, 17, 35, 0.44);
+}
+
+/* Linux (GNOME / Libadwaita): native standalone circular window buttons in Liquid Glass */
+.window-shell.is-linux .window-actions {
+  height: 36px;
+  padding: 0 0 0 4px;
+  gap: 7px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.window-shell.is-linux .window-actions button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    0 3px 10px rgba(0, 0, 0, 0.34);
+}
+
+.window-shell.is-linux .window-actions button:hover {
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.4),
+    0 5px 14px rgba(0, 0, 0, 0.42);
+  transform: scale(1.06);
+}
+
+.window-shell.is-linux .window-actions button:active {
+  transform: scale(0.9);
+}
+
+.window-shell.is-linux .window-actions .close-button:hover {
+  color: #FFFFFF;
+  border-color: rgba(252, 165, 165, 0.48);
+  background: linear-gradient(180deg, #F87171 0%, #DC2626 100%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    0 4px 14px rgba(220, 38, 38, 0.45);
+}
+
+/* 3. Workspace Body: Scrollable Main Canvas + Detached Floating Inspector Island */
+.workspace-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+}
+
+.main-pane {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px 10px 4px;
+  scrollbar-width: none;
+}
+
+.main-pane::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.page-heading {
+  margin: 14px 2px 34px;
+}
+
+.inspector {
+  width: 318px;
+  min-width: 318px;
+  height: 100%;
+  padding: 16px 18px 18px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(
+    180deg,
+    rgba(24, 27, 37, 0.74) 0%,
+    rgba(16, 18, 26, 0.82) 100%
+  );
+  backdrop-filter: blur(18px) saturate(165%) brightness(1.03);
+  -webkit-backdrop-filter: blur(18px) saturate(165%) brightness(1.03);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.25),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.05),
+    0 18px 44px rgba(0, 0, 0, 0.45);
+}
+
+/* 4. Super-Rounded Frosted Glass Content Cards (All Platforms) */
+.window-shell:not(.winter-mode) .metric-card {
+  border-radius: 20px;
+  background: linear-gradient(
+    180deg,
+    rgba(28, 32, 44, 0.72) 0%,
+    rgba(19, 21, 30, 0.82) 100%
+  );
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.28),
+    0 10px 26px rgba(0, 0, 0, 0.34);
+}
+
+.window-shell:not(.winter-mode) .panel {
+  border-radius: 20px;
+  background: linear-gradient(
+    180deg,
+    rgba(25, 28, 39, 0.74) 0%,
+    rgba(18, 20, 28, 0.84) 100%
+  );
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.34);
+}
+
+.window-shell:not(.winter-mode) .connections-panel,
+.window-shell:not(.winter-mode) .page-panel {
+  border-radius: 22px;
+  background: linear-gradient(
+    180deg,
+    rgba(23, 26, 35, 0.84) 0%,
+    rgba(17, 19, 26, 0.92) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.16),
+    0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+.connection-table thead {
+  background: rgba(22, 25, 34, 0.94);
+}
+
+.window-shell.winter-mode .connection-table thead {
+  background: rgba(12, 31, 52, 0.95);
+}
+
+/* 5. Winter Mode Harmony — Floating Arctic Ice Liquid Glass Islands */
+.window-shell.winter-mode .sidebar,
+.window-shell.winter-mode .inspector {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 40, 68, 0.76) 0%,
+    rgba(9, 24, 43, 0.86) 100%
+  );
+  border-color: rgba(165, 224, 255, 0.34);
+  box-shadow:
+    inset 0 1px 0.5px rgba(235, 249, 255, 0.38),
+    inset 0 -1px 0.5px rgba(125, 211, 252, 0.12),
+    0 18px 44px rgba(2, 10, 22, 0.52);
+}
+
+.window-shell.winter-mode .nav-active-pill {
+  background: linear-gradient(180deg, #5DC5FC 0%, #2492E4 100%);
+  border-color: rgba(224, 244, 255, 0.65);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.58),
+    0 6px 18px rgba(56, 189, 248, 0.38);
+}
+
+.window-shell.winter-mode .icon-button.glass-circle,
+.window-shell.winter-mode:not(.is-linux) .window-actions {
+  background: linear-gradient(
+    180deg,
+    rgba(22, 54, 88, 0.76) 0%,
+    rgba(11, 30, 52, 0.84) 100%
+  );
+  border-color: rgba(165, 224, 255, 0.36);
+  box-shadow:
+    inset 0 1px 0.5px rgba(235, 249, 255, 0.38),
+    0 6px 18px rgba(2, 10, 22, 0.45);
+}
+
+.window-shell.winter-mode.is-linux .window-actions button {
+  border-color: rgba(165, 224, 255, 0.34);
+  background: linear-gradient(
+    180deg,
+    rgba(147, 216, 255, 0.2) 0%,
+    rgba(125, 211, 252, 0.08) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(235, 249, 255, 0.38),
+    0 3px 10px rgba(2, 10, 22, 0.42);
+}
+
+.window-shell.winter-mode.is-linux .window-actions button:hover {
+  border-color: rgba(210, 240, 255, 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(186, 230, 255, 0.3) 0%,
+    rgba(125, 211, 252, 0.16) 100%
+  );
+}
+
+.window-shell.winter-mode .icon-button.glass-circle.active {
+  background: linear-gradient(
+    180deg,
+    rgba(125, 211, 252, 0.42) 0%,
+    rgba(56, 189, 248, 0.28) 100%
+  );
+  border-color: rgba(224, 244, 255, 0.62);
+}
+
+.window-shell.winter-mode .global-search {
+  background: linear-gradient(
+    180deg,
+    rgba(20, 48, 78, 0.76) 0%,
+    rgba(11, 29, 50, 0.84) 100%
+  );
+  border-color: rgba(165, 224, 255, 0.4);
+  box-shadow:
+    inset 0 1px 0.5px rgba(235, 249, 255, 0.36),
+    0 8px 22px rgba(2, 10, 22, 0.42);
+}
+
+.window-shell.winter-mode .metric-card,
+.window-shell.winter-mode .panel,
+.window-shell.winter-mode .connections-panel,
+.window-shell.winter-mode .page-panel {
+  border-radius: 20px;
+}
+
+/* 6. Responsive Refinements for Floating Islands */
+@media (max-width: 1180px) {
+  .sidebar {
+    width: 210px;
+    min-width: 210px;
+    padding: 10px 10px 12px;
+  }
+  .inspector {
+    width: 280px;
+    min-width: 280px;
+    padding: 14px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .inspector {
+    display: none;
+  }
+  .main-pane {
+    padding: 4px 2px 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-layout {
+    padding: 8px;
+    gap: 8px;
+  }
+  .sidebar {
+    width: 60px;
+    min-width: 60px;
+    padding: 10px 6px;
+    border-radius: 18px;
+  }
+  .brand-lockup {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    padding: 4px 0 10px;
+  }
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+  }
+  .brand-copy {
+    display: none;
+  }
+  .engine-pill,
+  .panel-toggle {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   NATIVE LINUX SYSTEM WINDOW ICONS + FLAT BUTTONS & 3D RAISED SWITCHES
+   ========================================================================== */
+
+.sys-win-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  background-color: currentColor;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-position: center;
+  mask-size: contain;
+  -webkit-mask-size: contain;
+  pointer-events: none;
+}
+
+/* No harsh white focus ring on mouse click for window buttons */
+.window-actions button:focus,
+.window-actions button:focus-visible,
+.icon-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Flat, clean translucent buttons & pills (zero sunken/concave inset shadows) */
+.button-secondary,
+.language-trigger,
+.live-toggle,
+.engine-pill,
+.icon-button.glass-circle,
+.trust-chip {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+.button-secondary:hover,
+.language-trigger:hover,
+.language-trigger.open,
+.icon-button.glass-circle:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.button-secondary:active,
+.language-trigger:active,
+.icon-button.glass-circle:active {
+  transform: scale(0.96);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+}
+
+.window-shell:not(.winter-mode) .button-primary {
+  background: #3B82F6;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.34);
+}
+
+.window-shell:not(.winter-mode) .button-primary:hover {
+  background: #4B8FF8;
+  border-color: rgba(191, 219, 254, 0.48);
+  box-shadow: 0 6px 18px rgba(59, 130, 246, 0.44);
+}
+
+.window-shell:not(.winter-mode) .button-primary:active {
+  transform: scale(0.96);
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
+}
+
+.window-shell:not(.winter-mode) .live-toggle.is-live,
+.window-shell:not(.winter-mode) .engine-pill.online {
+  background: color-mix(in srgb, var(--status-success) 14%, rgba(16, 20, 28, 0.78));
+  border-color: rgba(52, 211, 153, 0.34);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+.window-shell:not(.winter-mode) .live-toggle.is-paused {
+  background: color-mix(in srgb, var(--status-warning) 14%, rgba(16, 20, 28, 0.78));
+  border-color: rgba(251, 191, 36, 0.34);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+.window-shell.winter-mode .live-toggle.is-live,
+.window-shell.winter-mode .engine-pill.online {
+  background: color-mix(in srgb, var(--status-success) 14%, rgba(10, 26, 46, 0.78));
+  border-color: rgba(66, 201, 135, 0.38);
+  box-shadow: 0 4px 14px rgba(2, 10, 22, 0.38);
+}
+
+.window-shell.winter-mode .live-toggle.is-paused {
+  background: color-mix(in srgb, var(--status-warning) 14%, rgba(10, 26, 46, 0.78));
+  border-color: rgba(229, 162, 60, 0.4);
+  box-shadow: 0 4px 14px rgba(2, 10, 22, 0.38);
+}
+
+.icon-button.glass-circle.active {
+  background: rgba(59, 130, 246, 0.26);
+  border-color: rgba(147, 197, 253, 0.42);
+  box-shadow: 0 3px 12px rgba(59, 130, 246, 0.26);
+}
+
+/* Native Linux GNOME circular window buttons — flat clean glass circles */
+.window-shell.is-linux .window-actions button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+}
+
+.window-shell.is-linux .window-actions button:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+}
+
+.window-shell.is-linux .window-actions .close-button:hover {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: #E5484D;
+  box-shadow: none;
+}
+
+/* Flat clean Windows caption tray */
+.window-shell:not(.is-linux) .window-actions {
+  background: rgba(28, 31, 42, 0.68);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+}
+
+/* Flat clean Global Search pill (no dark sunken bottom shadow) */
+.global-search {
+  background: rgba(24, 27, 37, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+}
+
+.global-search:focus-within {
+  background: rgba(30, 34, 46, 0.84);
+  border-color: rgba(147, 197, 253, 0.46);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18), 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+.global-search kbd {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: none;
+}
+
+/* Flat clean tracks for switches & filter pills (zero sunken crater!) */
+.segmented-control {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: none;
+}
+
+.filter-pills {
+  padding: 4px;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+
+.filter-pills button {
+  padding: 6px 13px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(240, 245, 255, 0.68);
+  transition: color 0.18s ease, background 0.18s ease, transform 0.24s var(--spring-bounce);
+}
+
+.filter-pills button:hover:not(.selected) {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.filter-pills button.selected {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.segmented-control:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* Convex 3D Raised Outward Switch Thumb & Sliding Capsules (об'ємний перемикач!) */
+.segmented-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.13) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 4px 12px rgba(0, 0, 0, 0.44),
+    0 1px 2px rgba(0, 0, 0, 0.36);
+}
+
+.window-shell:not(.winter-mode) .segmented-control.is-on .segmented-thumb {
+  background: linear-gradient(180deg, #6EA8FF 0%, #3B82F6 100%);
+  border: 1px solid rgba(191, 219, 254, 0.65);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.65),
+    0 4px 16px rgba(59, 130, 246, 0.5),
+    0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.window-shell.winter-mode .segmented-control.is-on .segmented-thumb {
+  background: linear-gradient(180deg, #7DD3FC 0%, #2B96E8 100%);
+  border: 1px solid rgba(224, 244, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.7),
+    0 4px 16px rgba(56, 189, 248, 0.46),
+    0 1px 3px rgba(2, 10, 22, 0.42);
+}
+
+.filter-pill-slider {
+  background: linear-gradient(180deg, #5CA1FF 0%, #2E78F6 100%);
+  border: 1px solid rgba(191, 219, 254, 0.56);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.58),
+    0 4px 14px rgba(46, 120, 246, 0.46),
+    0 1px 3px rgba(0, 0, 0, 0.32);
+}
+
+.window-shell.winter-mode .filter-pill-slider {
+  background: linear-gradient(180deg, #65C8FD 0%, #2594E5 100%);
+  border: 1px solid rgba(224, 244, 255, 0.68);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.66),
+    0 4px 14px rgba(56, 189, 248, 0.44),
+    0 1px 3px rgba(2, 10, 22, 0.38);
+}
+
+/* Full-width snow caps curving smoothly over 20px rounded corners + search pill + full crystal icicles */
+.window-shell.winter-mode .metric-card::before,
+.window-shell.winter-mode .engine-card::before {
+  top: -5px;
+  left: -1px;
+  right: -1px;
+  height: 22px;
+  opacity: 0.97;
+  z-index: 4;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 28' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='snowroof' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF' stop-opacity='0.99'/%3E%3Cstop offset='68%25' stop-color='%23DFF3FF' stop-opacity='0.95'/%3E%3Cstop offset='100%25' stop-color='%23A6DCFF' stop-opacity='0.78'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 24 C1 9 11 4 28 5 Q68 0 112 6 Q156 10 196 3 C218 1 238 7 240 24 C236 14 224 10 208 11 Q162 14 120 11 Q78 14 32 11 C16 10 4 14 0 24 Z' fill='url(%23snowroof)'/%3E%3Cpath d='M3 20 C6 11 16 9 32 10 Q78 13 120 10 Q162 13 208 10 C224 9 234 11 237 20 C233 14 223 11 208 12 Q162 15 120 12 Q78 15 32 12 C17 11 7 14 3 20 Z' fill='%2399D6FA' fill-opacity='0.6'/%3E%3C/svg%3E");
+}
+
+/* Snow cap curving naturally over the rounded search capsule */
+.window-shell.winter-mode .global-search::before {
+  display: block !important;
+  content: "" !important;
+  position: absolute;
+  top: -5px;
+  left: 3px;
+  right: 3px;
+  height: 18px;
+  pointer-events: none;
+  z-index: 4;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 24' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='snowpill' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF' stop-opacity='0.98'/%3E%3Cstop offset='72%25' stop-color='%23DCF2FF' stop-opacity='0.93'/%3E%3Cstop offset='100%25' stop-color='%23A0D9FF' stop-opacity='0.72'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 21 C4 8 16 4 36 4 Q102 0 168 5 Q236 9 304 3 Q352 1 368 4 C386 5 396 9 400 21 C393 12 381 9 364 10 Q284 13 200 10 Q116 13 36 10 C19 9 7 12 0 21 Z' fill='url(%23snowpill)'/%3E%3C/svg%3E");
+}
+
+.window-shell.winter-mode .global-search {
+  border-color: rgba(186, 230, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 249, 255, 0.45),
+    0 4px 16px rgba(2, 10, 22, 0.34);
+}
+
+.window-shell.winter-mode .metric-card::after,
+.window-shell.winter-mode .activity-panel::after,
+.window-shell.winter-mode .signal-panel::after {
+  left: 14px;
+  right: 14px;
+  bottom: -22px;
+  height: 22px;
+  opacity: 0.94;
+  background-size: 132px 22px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 132 28' width='132' height='28'%3E%3Cdefs%3E%3ClinearGradient id='ic3' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23F4FAFF' stop-opacity='0.94'/%3E%3Cstop offset='50%25' stop-color='%2399D6FA' stop-opacity='0.76'/%3E%3Cstop offset='100%25' stop-color='%2356AEE8' stop-opacity='0.26'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M4 0 L7.5 21 L11 0 Z M22 0 L24.5 11 L27 0 Z M38 0 L42 26 L46 0 Z M60 0 L62.5 14 L65 0 Z M78 0 L81.5 23 L85 0 Z M98 0 L100 10 L102 0 Z M114 0 L117.5 25 L121 0 Z' fill='url(%23ic3)'/%3E%3Cpath d='M7 2 L7.5 17 L8.2 2 Z M41.2 2 L42 22 L42.8 2 Z M80.8 2 L81.5 19 L82.2 2 Z M116.8 2 L117.5 21 L118.2 2 Z' fill='%23FFFFFF' fill-opacity='0.78'/%3E%3C/svg%3E");
+}
+
+/* Fluid table sizing: prevents POLICY column clipping on compact windows & uses full height on large screens */
+.page-live .table-scroll,
+.window-shell.is-fullscreen .page-live .table-scroll,
+.window-shell.is-maximized .page-live .table-scroll {
+  max-height: max(220px, calc(100vh - 568px));
+}
+
+.process-cell {
+  max-width: clamp(92px, 9.5vw, 145px);
+}
+
+.endpoint-cell {
+  max-width: clamp(135px, 19vw, 310px);
+}
+
+@media (max-width: 1360px) {
+  .connection-table th,
+  .connection-table td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .connection-table th:first-child,
+  .connection-table td:first-child {
+    padding-left: 12px;
+  }
+  .connection-table th:last-child,
+  .connection-table td:last-child {
+    padding-right: 12px;
+  }
+  .endpoint-cell {
+    max-width: clamp(120px, 15vw, 220px);
+  }
+}
+
+.nav-active-pill {
+  background: linear-gradient(180deg, #5CA1FF 0%, #2E78F6 100%);
+  border: 1px solid rgba(191, 219, 254, 0.54);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
+    0 6px 18px rgba(46, 120, 246, 0.46),
+    0 2px 4px rgba(0, 0, 0, 0.28);
+}
+
+/* Clean airy floating cards without dark recessed bottom inset */
+.window-shell:not(.winter-mode) .metric-card,
+.window-shell:not(.winter-mode) .panel,
+.window-shell:not(.winter-mode) .connections-panel,
+.window-shell:not(.winter-mode) .page-panel,
+.window-shell:not(.winter-mode) .sidebar,
+.window-shell:not(.winter-mode) .inspector {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+.window-shell.winter-mode .button-secondary,
+.window-shell.winter-mode .language-trigger,
+.window-shell.winter-mode .icon-button.glass-circle {
+  background: rgba(125, 211, 252, 0.14);
+  border-color: rgba(186, 230, 255, 0.3);
+  box-shadow: 0 2px 10px rgba(2, 10, 22, 0.32);
+}
+
+.window-shell.winter-mode .segmented-control,
+.window-shell.winter-mode .filter-pills {
+  background: rgba(125, 211, 252, 0.08);
+  border-color: rgba(165, 224, 255, 0.24);
+  box-shadow: none;
+}
+
+/* Final Tahoe micro-polish: concentric outer corners, cleaner Inspector empty state & crisp contrast */
+.window-shell:not(.is-maximized):not(.is-fullscreen):not(.is-macos) {
+  border-radius: 26px;
+}
+
+.inspector-empty {
+  padding: 18px 2px 6px;
+}
+
+.inspector-empty > strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+
+.inspector-empty > p {
+  margin: 0;
+  color: rgba(186, 196, 214, 0.78);
+  line-height: 1.58;
+}
+
+.inspector-summary {
+  margin-top: 18px;
+  gap: 10px;
+}
+
+.summary-tile {
+  border-radius: 14px;
+  padding: 12px 13px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+}
+
+.summary-tile:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.inspector-heading .icon-button,
+.sidebar-footer .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.connection-table th {
+  color: rgba(186, 196, 214, 0.72);
+}
+
+.metric-note {
+  color: rgba(168, 178, 196, 0.8);
+}
+
+.connections-panel {
+  padding-bottom: 6px;
+}
+
+/* ==========================================================================
+   60+ FPS COMPOSITOR OPTIMIZATION (WebKitGTK Linux & Windows WebView2)
+   Avoids per-frame software backdrop-filter storms across 12+ glass surfaces
+   while keeping real hardware Metal Liquid Glass blur on macOS (.is-macos).
+   Because the backdrop artwork already carries baked optical edge blur,
+   translucent tinted glass surfaces look identical at locked 60-120 FPS.
+   ========================================================================== */
+.window-shell:not(.is-macos) .sidebar,
+.window-shell:not(.is-macos) .inspector,
+.window-shell:not(.is-macos) .global-search,
+.window-shell:not(.is-macos) .live-toggle,
+.window-shell:not(.is-macos) .engine-pill,
+.window-shell:not(.is-macos) .icon-button.glass-circle,
+.window-shell:not(.is-macos) .window-actions,
+.window-shell:not(.is-macos) .window-actions button,
+.window-shell:not(.is-macos) .metric-card,
+.window-shell:not(.is-macos) .panel {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.window-shell:not(.is-macos):not(.winter-mode) .sidebar,
+.window-shell:not(.is-macos):not(.winter-mode) .inspector {
+  background: linear-gradient(180deg, rgba(22, 25, 34, 0.9) 0%, rgba(15, 17, 24, 0.95) 100%);
+}
+
+.window-shell:not(.is-macos):not(.winter-mode) .metric-card {
+  background: linear-gradient(180deg, rgba(27, 30, 40, 0.86) 0%, rgba(19, 21, 29, 0.93) 100%);
+}
+
+.window-shell:not(.is-macos):not(.winter-mode) .panel {
+  background: linear-gradient(180deg, rgba(24, 27, 36, 0.88) 0%, rgba(18, 20, 27, 0.94) 100%);
+}
+
+.window-shell:not(.is-macos):not(.winter-mode) .global-search {
+  background: rgba(23, 26, 36, 0.88);
+}
+
+.window-shell:not(.is-macos).winter-mode .sidebar,
+.window-shell:not(.is-macos).winter-mode .inspector {
+  background: linear-gradient(180deg, rgba(14, 36, 62, 0.9) 0%, rgba(8, 22, 40, 0.96) 100%);
+}
+
+.window-shell:not(.is-macos).winter-mode .global-search {
+  background: rgba(14, 36, 62, 0.9);
+}
+
+/* ==========================================================================
+   APPLE-GRADE CHARTS (INTERACTIVE CROSSHAIR, LIVE BEACON DOT, SPARKLINE GLOW)
+   & SILKY CARD HOVER POLISH
+   ========================================================================== */
+
+.chart-stage {
+  position: relative;
+  width: 100%;
+  height: calc(100% - 14px);
+  cursor: crosshair;
+}
+
+.chart-stage .activity-chart {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.chart-line {
+  stroke-width: 2.1;
+}
+
+.window-shell:not(.winter-mode) .chart-line {
+  stroke: url(#activity-stroke);
+  filter: drop-shadow(0 0 7px rgba(91, 155, 255, 0.48));
+}
+
+.window-shell.winter-mode .chart-line {
+  stroke: #8ED5FF;
+  filter: drop-shadow(0 0 7px rgba(125, 211, 252, 0.48));
+}
+
+.chart-crosshair {
+  position: absolute;
+  top: 10%;
+  bottom: 8%;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(147, 197, 253, 0.65) 22%,
+    rgba(147, 197, 253, 0.38) 85%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transform: translateX(-0.5px);
+}
+
+.chart-hover-dot,
+.chart-live-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2px solid var(--radar-accent, #5B9BFF);
+  box-shadow: 0 0 0 4px rgba(91, 155, 255, 0.24), 0 0 12px rgba(91, 155, 255, 0.65);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.chart-live-dot {
+  width: 7px;
+  height: 7px;
+  animation: chart-beacon-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes chart-beacon-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(91, 155, 255, 0.22), 0 0 10px rgba(91, 155, 255, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(91, 155, 255, 0.04), 0 0 16px rgba(91, 155, 255, 0.8);
+  }
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(147, 197, 253, 0.34);
+  background: rgba(16, 20, 29, 0.92);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.44);
+  font: 600 10.5px var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.window-shell.winter-mode .chart-tooltip {
+  background: rgba(9, 24, 44, 0.94);
+  border-color: rgba(186, 230, 255, 0.44);
+}
+
+.chart-tooltip b {
+  color: #FFFFFF;
+}
+
+.chart-tooltip span {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+/* Smooth, understated Apple card hover (no overshoot wobble!) + sparkline glow */
+.window-shell:not(.winter-mode) .metric-card,
+.window-shell.winter-mode .metric-card {
+  transition:
+    transform 0.22s var(--spring-fluid),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.window-shell:not(.winter-mode) .metric-card::after {
+  opacity: 0.2;
+  transition: opacity 0.24s ease;
+}
+
+.window-shell:not(.winter-mode) .metric-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--tone, #60A5FA) 34%, rgba(255, 255, 255, 0.18));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 10px 24px rgba(0, 0, 0, 0.38);
+}
+
+.window-shell:not(.winter-mode) .metric-card:hover::after {
+  opacity: 0.65;
+}
+
+.window-shell.winter-mode .metric-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(186, 230, 255, 0.54);
+}
+
+.metric-spark-line {
+  transition: filter 0.22s ease, stroke-width 0.22s ease;
+}
+
+.metric-card:hover .metric-spark-line {
+  filter: drop-shadow(0 0 5px var(--tone));
+}
+
+.window-shell.winter-mode .metrics-grid {
+  margin-bottom: 24px;
+}
+
+.window-shell.winter-mode .overview-grid {
+  margin-bottom: 24px;
+}
+
+/* ==========================================================================
+   WINTER MODE FROSTED ICONS & TRUE iOS 26 JELLY DRAG PHYSICS
+   ========================================================================== */
+
+.window-shell.winter-mode .winter-icon {
+  filter: drop-shadow(0 0 4px rgba(125, 211, 252, 0.45));
+}
+
+.window-shell.winter-mode .nav-item.active .winter-icon {
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.65));
+}
+
+.window-shell.winter-mode .mascot-winter-hat {
+  filter: drop-shadow(0 1px 3px rgba(7, 19, 32, 0.55));
+}
+
+/* Prevent text selection & show tactile grab feedback while dragging jelly controls */
+.segmented-control,
+.filter-pills,
+.sidebar nav {
+  touch-action: none;
+  user-select: none;
+}
+
+.segmented-control {
+  cursor: grab;
+}
+
+.segmented-control.is-jelly-dragging,
+.filter-pills.is-jelly-dragging,
+.sidebar nav.nav-jelly-dragging {
+  cursor: grabbing;
+}
+
+/* Live jelly lens state: pure GPU transform (zero filter re-rasterization, 60-120fps) */
+.segmented-thumb,
+.filter-pill-slider,
+.nav-active-pill {
+  will-change: transform;
+}
+
+.segmented-thumb.is-jelly,
+.filter-pill-slider.is-jelly,
+.nav-active-pill.is-jelly {
+  transition: none !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.78),
+    0 8px 22px rgba(59, 130, 246, 0.52),
+    0 2px 6px rgba(0, 0, 0, 0.42) !important;
+}
+
+.segmented-control:not(.is-on) .segmented-thumb.is-jelly {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.18) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.48) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.72),
+    0 8px 22px rgba(0, 0, 0, 0.48) !important;
+}
+
+.window-shell.winter-mode .segmented-thumb.is-jelly,
+.window-shell.winter-mode .filter-pill-slider.is-jelly,
+.window-shell.winter-mode .nav-active-pill.is-jelly {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.82),
+    0 8px 24px rgba(56, 189, 248, 0.56),
+    0 2px 6px rgba(2, 10, 22, 0.45) !important;
+}
+
+/* On release, spring-overshoot bounce settle back to crisp resting pill */
+.segmented-thumb {
+  transition:
+    transform 0.44s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.24s ease,
+    border-color 0.24s ease,
+    box-shadow 0.24s ease,
+    filter 0.2s ease;
+}
+
+.filter-pill-slider {
+  transition:
+    transform 0.42s cubic-bezier(0.34, 1.48, 0.64, 1),
+    width 0.34s cubic-bezier(0.34, 1.38, 0.64, 1),
+    height 0.28s var(--spring-fluid),
+    opacity 0.16s ease,
+    filter 0.2s ease;
+}
+
+.nav-active-pill {
+  transition:
+    transform 0.44s cubic-bezier(0.34, 1.46, 0.64, 1),
+    width 0.24s var(--spring-fluid),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    filter 0.2s ease;
 }
